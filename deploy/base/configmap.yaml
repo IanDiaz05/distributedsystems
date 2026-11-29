@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: store-apps-config
+  namespace: store-apps
+data:
+  DB_HOST: mariadb-maxscale.data-tier.svc.cluster.local
+  DB_PORT: "3306"
+  DB_POOL_LIMIT: "10"
+  DB_QUEUE_LIMIT: "20"
+  DB_CONNECT_TIMEOUT_MS: "3000"
+  DB_NAME: store
+  DB_USER: store_app
+  MONGO_HOSTS: store-rs-0.store-rs-svc.data-tier.svc.cluster.local:27017,store-rs-1.store-rs-svc.data-tier.svc.cluster.local:27017,store-rs-2.store-rs-svc.data-tier.svc.cluster.local:27017
+  MONGO_REPLICA_SET: store-rs
+  MONGO_DB: store_reviews
+  MONGO_USER: store_reviews_app
+  MONGO_AUTH_SOURCE: admin
+  REDIS_SENTINELS: rfs-catalog-cache.data-tier.svc.cluster.local:26379
+  REDIS_MASTER_NAME: catalog-cache
+  API_UPSTREAM: http://api.store-apps.svc.cluster.local:8080/
