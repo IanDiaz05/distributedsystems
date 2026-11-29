@@ -15,6 +15,15 @@ spec:
         limits:
           cpu: 500m
           memory: 512Mi
+    initContainer:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
   storage:
     size: 2Gi
     storageClassName: store-replicated
@@ -38,25 +47,21 @@ spec:
       cpu: 500m
       memory: 512Mi
   podSecurityContext:
-    runAsUser: 0
+    runAsNonRoot: true
+    runAsUser: 999
     runAsGroup: 999
     fsGroup: 999
     fsGroupChangePolicy: OnRootMismatch
     seccompProfile:
       type: RuntimeDefault
   securityContext:
-    runAsUser: 0
+    runAsNonRoot: true
+    runAsUser: 999
     runAsGroup: 999
     allowPrivilegeEscalation: false
     capabilities:
       drop:
         - ALL
-      add:
-        - CHOWN
-        - DAC_OVERRIDE
-        - FOWNER
-        - SETGID
-        - SETUID
 ---
 apiVersion: k8s.mariadb.com/v1alpha1
 kind: MaxScale
