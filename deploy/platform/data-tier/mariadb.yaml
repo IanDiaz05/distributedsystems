@@ -83,25 +83,21 @@ spec:
       cpu: 250m
       memory: 256Mi
   podSecurityContext:
-    runAsUser: 0
-    runAsGroup: 999
-    fsGroup: 999
+    runAsNonRoot: true
+    runAsUser: 997
+    runAsGroup: 995
+    fsGroup: 995
     fsGroupChangePolicy: OnRootMismatch
     seccompProfile:
       type: RuntimeDefault
   securityContext:
-    runAsUser: 0
-    runAsGroup: 999
+    runAsNonRoot: true
+    runAsUser: 997
+    runAsGroup: 995
     allowPrivilegeEscalation: false
     capabilities:
       drop:
         - ALL
-      add:
-        - CHOWN
-        - DAC_OVERRIDE
-        - FOWNER
-        - SETGID
-        - SETUID
 ---
 apiVersion: k8s.mariadb.com/v1alpha1
 kind: SqlJob
