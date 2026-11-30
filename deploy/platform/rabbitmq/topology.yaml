@@ -188,9 +188,17 @@ kind: Job
 metadata:
   name: rabbitmq-bootstrap
   namespace: messaging
+  annotations:
+    # Job spec.template is immutable; allow Flux SSA to replace this Job when
+    # the bootstrap script or deadline changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   backoffLimit: 30
   ttlSecondsAfterFinished: 86400
+  # Bound the Job so Flux wait:true cannot stall forever if RabbitMQ never
+  # becomes reachable (curl without a connect timeout hangs on a Service
+  # that has no endpoints).
+  activeDeadlineSeconds: 900
   template:
     spec:
       serviceAccountName: rabbitmq-bootstrap
@@ -262,13 +270,16 @@ spec:
               RMQ_URL="amqp://${RMQ_USER}:${RMQ_PASS}@${RMQ_HOST}:${RMQ_PORT}"
 
               echo "Waiting for RabbitMQ Management API on ${RMQ_HOST}:15672..."
+              RMQ_READY=""
               for attempt in $(seq 1 60); do
-                if curl -fsS -u "${RMQ_USER}:${RMQ_PASS}" \
+                if curl -fsS --connect-timeout 5 --max-time 10 -u "${RMQ_USER}:${RMQ_PASS}" \
                   "http://${RMQ_HOST}:15672/api/overview" >/dev/null 2>&1; then
+                  RMQ_READY=1
                   break
                 fi
                 sleep 5
               done
+              [ -n "${RMQ_READY}" ] || { echo "Timed out waiting for RabbitMQ Management API"; exit 1; }
 
               echo "Applying declarative RabbitMQ topology (exchanges, quorum queues, DLQs)..."
               curl -fsS -u "${RMQ_USER}:${RMQ_PASS}" \

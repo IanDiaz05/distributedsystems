@@ -8,6 +8,11 @@ metadata:
     app.kubernetes.io/part-of: distributed-store
 spec:
   replicas: 3
+  # Webhooks are disabled on the cluster operator (ENABLE_WEBHOOKS=false), so
+  # spec.image is not defaulted at admission. Without this field the operator
+  # builds a StatefulSet with empty container/initContainer images and API
+  # validation rejects it (MissingStatefulSet / image: Required value).
+  image: rabbitmq:4.3.4-management
   persistence:
     storageClassName: store-replicated
     storage: 2Gi
