@@ -8,4 +8,4 @@ images:
   - name: ghcr.io/iandiaz05/store-api
     newTag: sha-b7f4a00 # {"$imagepolicy": "flux-system:store-api:tag"}
   - name: ghcr.io/iandiaz05/store-web
-    newTag: sha-b7f4a00 # {"$imagepolicy": "flux-system:store-web:tag"}
+    newTag: sha-ce26f39 # {"$imagepolicy": "flux-system:store-web:tag"}
