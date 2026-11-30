@@ -10,61 +10,114 @@ data:
   store-overview.json: |
     {
       "uid": "distributed-store-overview",
-      "title": "Distributed Store — RED, Queues & Cluster Overview",
+      "title": "Store Overview",
       "tags": ["store", "lgtm", "otel", "rabbitmq"],
       "timezone": "browser",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "15s",
+      "time": { "from": "now-1h", "to": "now" },
+      "templating": {
+        "list": [
+          {
+            "name": "job",
+            "label": "Service",
+            "type": "query",
+            "datasource": { "type": "prometheus", "uid": "mimir" },
+            "definition": "label_values(http_server_duration_milliseconds_count, job)",
+            "query": {
+              "qryType": 1,
+              "query": "label_values(http_server_duration_milliseconds_count, job)",
+              "refId": "A"
+            },
+            "includeAll": true,
+            "allValue": ".*",
+            "multi": true,
+            "refresh": 2,
+            "sort": 1,
+            "current": { "text": "All", "value": "$__all" }
+          },
+          {
+            "name": "node",
+            "label": "Node",
+            "type": "query",
+            "datasource": { "type": "prometheus", "uid": "mimir" },
+            "definition": "label_values(target_info, k8s_node_name)",
+            "query": {
+              "qryType": 1,
+              "query": "label_values(target_info, k8s_node_name)",
+              "refId": "A"
+            },
+            "includeAll": true,
+            "allValue": ".*",
+            "multi": true,
+            "refresh": 2,
+            "sort": 1,
+            "current": { "text": "All", "value": "$__all" }
+          }
+        ]
+      },
       "panels": [
         {
           "id": 1,
           "type": "timeseries",
-          "title": "Service Request Rate (RED - Rate)",
+          "title": "HTTP request rate",
           "datasource": { "type": "prometheus", "uid": "mimir" },
           "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
           "targets": [
             {
-              "expr": "sum by (service) (rate(traces_spanmetrics_calls_total[1m]))",
-              "legendFormat": "{{service}}"
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "sum by (job) (rate(http_server_duration_milliseconds_count{job=~\"$job\"}[1m]))",
+              "legendFormat": "{{job}}"
             }
           ]
         },
         {
           "id": 2,
           "type": "timeseries",
-          "title": "Service Error Rate (RED - Errors)",
+          "title": "HTTP 5xx rate",
           "datasource": { "type": "prometheus", "uid": "mimir" },
           "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
           "targets": [
             {
-              "expr": "sum by (service) (rate(traces_spanmetrics_calls_total{status_code=\"STATUS_CODE_ERROR\"}[1m]))",
-              "legendFormat": "{{service}} errors/s"
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "sum by (job, http_status_code) (rate(http_server_duration_milliseconds_count{job=~\"$job\",http_status_code=~\"5..\"}[1m]))",
+              "legendFormat": "{{job}} {{http_status_code}}"
             }
           ]
         },
         {
           "id": 3,
           "type": "timeseries",
-          "title": "p95 Latency by Service (RED - Duration)",
+          "title": "HTTP p95 latency",
           "datasource": { "type": "prometheus", "uid": "mimir" },
           "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "ms" } },
           "targets": [
             {
-              "expr": "histogram_quantile(0.95, sum by (le, service) (rate(traces_spanmetrics_latency_bucket[5m])))",
-              "legendFormat": "{{service}} p95"
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_duration_milliseconds_bucket{job=~\"$job\"}[5m])))",
+              "legendFormat": "{{job}} p95"
             }
           ]
         },
         {
           "id": 4,
           "type": "timeseries",
-          "title": "RabbitMQ Quorum Queues Ready Messages",
+          "title": "RabbitMQ queue depth (ready)",
           "datasource": { "type": "prometheus", "uid": "mimir" },
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "gridPos": { "h": 8, "w": 16, "x": 0, "y": 8 },
+          "fieldConfig": { "defaults": { "unit": "short" } },
           "targets": [
             {
-              "expr": "sum by (queue) (rabbitmq_queue_messages_ready)",
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "max by (queue) (rabbitmq_queue_messages_ready{queue!=\"\"})",
               "legendFormat": "{{queue}}"
             }
           ]
@@ -72,12 +125,15 @@ data:
         {
           "id": 5,
           "type": "stat",
-          "title": "Dead-Letter Queue Depth (reviews.dlq + catalog.dlq)",
+          "title": "DLQ depth (reviews.dlq + catalog.dlq)",
           "datasource": { "type": "prometheus", "uid": "mimir" },
-          "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 },
+          "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+          "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
           "targets": [
             {
-              "expr": "sum(rabbitmq_queue_messages{queue=~\"reviews\\\\.dlq|catalog\\\\.dlq\"}) or vector(0)",
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "sum(max by (queue) (rabbitmq_queue_messages{queue=~\"reviews\\\\.dlq|catalog\\\\.dlq\"})) or vector(0)",
               "legendFormat": "DLQ total"
             }
           ]
@@ -85,25 +141,86 @@ data:
         {
           "id": 6,
           "type": "timeseries",
-          "title": "Node Memory Usage (desktop / debian / workstation-8gb)",
+          "title": "Node CPU (desktop / debian / workstation-8gb)",
           "datasource": { "type": "prometheus", "uid": "mimir" },
-          "gridPos": { "h": 8, "w": 6, "x": 18, "y": 8 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
           "targets": [
             {
-              "expr": "sum by (k8s_node_name) (system_memory_usage{state=\"used\"})",
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "100 * sum by (k8s_node_name) (rate(system_cpu_time_seconds_total{state=~\"user|system|nice|softirq|interrupt|steal\"}[2m])) / clamp_min(sum by (k8s_node_name) (rate(system_cpu_time_seconds_total[2m])), 1e-9)",
               "legendFormat": "{{k8s_node_name}}"
             }
           ]
         },
         {
           "id": 7,
-          "type": "logs",
-          "title": "Application & Worker Logs (Loki)",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "gridPos": { "h": 9, "w": 24, "x": 0, "y": 16 },
+          "type": "timeseries",
+          "title": "Node memory used",
+          "datasource": { "type": "prometheus", "uid": "mimir" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+          "fieldConfig": { "defaults": { "unit": "bytes" } },
           "targets": [
             {
-              "expr": "{service_namespace=~\"store-apps|messaging\"} |= \"\""
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "sum by (k8s_node_name) (system_memory_usage_bytes{state=\"used\"})",
+              "legendFormat": "{{k8s_node_name}}"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "type": "table",
+          "title": "Pod status",
+          "datasource": { "type": "prometheus", "uid": "mimir" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "count by (k8s_namespace_name, k8s_deployment_name, k8s_pod_name, k8s_node_name) (target_info{k8s_pod_name!=\"\",k8s_node_name=~\"$node\"})",
+              "format": "table",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "Pod memory (RSS)",
+          "datasource": { "type": "prometheus", "uid": "mimir" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+          "fieldConfig": { "defaults": { "unit": "bytes" } },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "mimir" },
+              "expr": "process_resident_memory_bytes{pod!=\"\"}",
+              "legendFormat": "{{namespace}}/{{pod}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "logs",
+          "title": "Recent error logs",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "gridPos": { "h": 9, "w": 24, "x": 0, "y": 32 },
+          "options": {
+            "showTime": true,
+            "showLabels": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "dedupStrategy": "none",
+            "enableLogDetails": true
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "loki", "uid": "loki" },
+              "expr": "{k8s_namespace_name=~\"store-apps|messaging|data-tier|security\"} |~ \"(?i)error|exception|fatal|panic\""
             }
           ]
         }

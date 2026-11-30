@@ -56,6 +56,7 @@ data:
           scrape_configs:
             - job_name: rabbitmq
               scrape_interval: 15s
+              metrics_path: /metrics/per-object
               static_configs:
                 - targets:
                     - store-rabbitmq-server-0.store-rabbitmq-nodes.messaging.svc.cluster.local:15692
@@ -110,15 +111,17 @@ data:
 
     exporters:
       otlp/tempo:
-        endpoint: tempo.observability.svc.cluster.local:4317
+        endpoint: observability-tempo.observability.svc.cluster.local:4317
         tls:
           insecure: true
       prometheusremotewrite/mimir:
         endpoint: http://mimir.observability.svc.cluster.local:8080/api/v1/push
+        resource_to_telemetry_conversion:
+          enabled: true
         tls:
           insecure: true
       otlphttp/loki:
-        endpoint: http://loki.observability.svc.cluster.local:3100/otlp
+        endpoint: http://observability-loki.observability.svc.cluster.local:3100/otlp
         tls:
           insecure: true
 

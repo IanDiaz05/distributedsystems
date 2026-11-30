@@ -79,7 +79,7 @@ spec:
             uid: loki
             type: loki
             access: proxy
-            url: http://loki.observability.svc.cluster.local:3100
+            url: http://observability-loki.observability.svc.cluster.local:3100
             jsonData:
               derivedFields:
                 - datasourceUid: tempo
@@ -90,7 +90,7 @@ spec:
             uid: tempo
             type: tempo
             access: proxy
-            url: http://tempo.observability.svc.cluster.local:3200
+            url: http://observability-tempo.observability.svc.cluster.local:3200
             jsonData:
               httpMethod: GET
               tracesToLogsV2:
@@ -164,7 +164,7 @@ spec:
                     relativeTimeRange: { from: 300, to: 0 }
                     datasourceUid: mimir
                     model:
-                      expr: 'sum(rate(traces_spanmetrics_calls_total{service="store-api",status_code="STATUS_CODE_ERROR"}[5m])) / clamp_min(sum(rate(traces_spanmetrics_calls_total{service="store-api"}[5m])), 0.001)'
+                      expr: 'sum(rate(http_server_duration_milliseconds_count{job="store-apps/store-api",http_status_code=~"5.."}[5m])) / clamp_min(sum(rate(http_server_duration_milliseconds_count{job="store-apps/store-api"}[5m])), 0.001)'
                       refId: A
                   - refId: C
                     datasourceUid: __expr__
