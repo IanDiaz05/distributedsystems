@@ -22,8 +22,10 @@ jobs:
         id: coords
         run: |
           OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          BUILD_TS=$(date -u +%Y%m%d%H%M%S)
           echo "owner_lc=${OWNER_LC}" >> "${GITHUB_OUTPUT}"
           echo "short_sha=${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
+          echo "build_ts=${BUILD_TS}" >> "${GITHUB_OUTPUT}"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -42,7 +44,7 @@ jobs:
           context: ./application
           push: true
           tags: |
-            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-api:sha-${{ steps.coords.outputs.short_sha }}
+            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-api:sha-${{ steps.coords.outputs.build_ts }}-${{ steps.coords.outputs.short_sha }}
             ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-api:latest
 
       - name: Build and push store-worker
@@ -52,7 +54,7 @@ jobs:
           context: ./worker
           push: true
           tags: |
-            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker:sha-${{ steps.coords.outputs.short_sha }}
+            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker:sha-${{ steps.coords.outputs.build_ts }}-${{ steps.coords.outputs.short_sha }}
             ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker:latest
 
       - name: Build and push store-web
@@ -62,7 +64,7 @@ jobs:
           context: ./web
           push: true
           tags: |
-            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-web:sha-${{ steps.coords.outputs.short_sha }}
+            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-web:sha-${{ steps.coords.outputs.build_ts }}-${{ steps.coords.outputs.short_sha }}
             ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-web:latest
 
       - name: SBOM store-api

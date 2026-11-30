@@ -34,9 +34,10 @@ spec:
   imageRepositoryRef:
     name: store-api
   filterTags:
-    pattern: ^sha-[0-9a-f]{7,40}$
+    pattern: '^sha-(?P<ts>[0-9]{14})-[0-9a-f]{7,40}$'
+    extract: '$ts'
   policy:
-    alphabetical:
+    numerical:
       order: asc
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -48,9 +49,10 @@ spec:
   imageRepositoryRef:
     name: store-web
   filterTags:
-    pattern: ^sha-[0-9a-f]{7,40}$
+    pattern: '^sha-(?P<ts>[0-9]{14})-[0-9a-f]{7,40}$'
+    extract: '$ts'
   policy:
-    alphabetical:
+    numerical:
       order: asc
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -62,9 +64,10 @@ spec:
   imageRepositoryRef:
     name: store-worker
   filterTags:
-    pattern: ^sha-[0-9a-f]{7,40}$
+    pattern: '^sha-(?P<ts>[0-9]{14})-[0-9a-f]{7,40}$'
+    extract: '$ts'
   policy:
-    alphabetical:
+    numerical:
       order: asc
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
