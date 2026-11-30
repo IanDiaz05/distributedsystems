@@ -1,18 +1,17 @@
-# CoreDNS in k3s. Resolve OTel at request time so NGINX can start before
-# otel-collector-gateway exists (platform-observability depends on store-apps).
-# envsubst only replaces API_UPSTREAM / OTEL_COLLECTOR_* (see Dockerfile).
+# CoreDNS in k3s. envsubst fills collector hosts at start (see Dockerfile).
+# ngx_otel_module does not interpolate nginx variables in otel_exporter
+# endpoint (literal $otel_grpc_upstream caused c-ares "Misformatted domain
+# name"). Use the substituted hostname there. Keep resolver + a mapped
+# variable for proxy_pass /otel/ so HTTP export still works before the
+# collector Service exists.
 resolver 10.43.0.10 valid=30s ipv6=off;
-
-map $host $otel_grpc_upstream {
-    default ${OTEL_COLLECTOR_GRPC};
-}
 
 map $host $otel_http_upstream {
     default ${OTEL_COLLECTOR_HTTP};
 }
 
 otel_exporter {
-    endpoint $otel_grpc_upstream;
+    endpoint ${OTEL_COLLECTOR_GRPC};
     interval 5s;
     batch_size 512;
     batch_count 4;

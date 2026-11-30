@@ -108,7 +108,8 @@ spec:
   prune: true
   wait: true
   dependsOn:
-    - name: store-apps
+    - name: platform-operators
+    - name: platform-pki
   sourceRef:
     kind: GitRepository
     name: flux-system
