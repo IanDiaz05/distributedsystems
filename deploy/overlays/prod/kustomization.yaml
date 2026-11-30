@@ -10,4 +10,4 @@ images:
   - name: ghcr.io/iandiaz05/store-web
     newTag: sha-20261130085940-4f18b55 # {"$imagepolicy": "flux-system:store-web:tag"}
   - name: ghcr.io/iandiaz05/store-worker
-    newTag: sha-20261130085940-4f18b55 # {"$imagepolicy": "flux-system:store-worker:tag"}
+    newTag: sha-20261130142034-154b641 # {"$imagepolicy": "flux-system:store-worker:tag"}
