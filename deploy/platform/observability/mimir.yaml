@@ -67,6 +67,9 @@ data:
       filesystem:
         dir: /data/alertmanager
 
+    activity_tracker:
+      filepath: /data/metrics-activity.log
+
     limits:
       max_global_series_per_user: 150000
       ingestion_rate: 15000
@@ -130,6 +133,7 @@ spec:
                       - zone-a
       securityContext:
         fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         runAsUser: 10001
         runAsGroup: 10001
         runAsNonRoot: true
@@ -139,10 +143,17 @@ spec:
           securityContext:
             runAsUser: 0
             runAsGroup: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true
           command:
             - sh
             - -c
-            - mkdir -p /data/mimir/storage /data/mimir/blocks /data/mimir/tsdb /data/mimir/tsdb-sync /data/mimir/compactor /data/mimir/ruler /data/mimir/alertmanager && chown -R 10001:10001 /data/mimir
+            - |
+              set -eu
+              mkdir -p /data/mimir/storage /data/mimir/blocks /data/mimir/tsdb /data/mimir/tsdb-sync /data/mimir/compactor /data/mimir/ruler /data/mimir/alertmanager
+              # Longhorn ext4 volumes have lost+found at the mount root; do not chown it.
+              chown -R 10001:10001 /data/mimir
+              chmod -R ug+rwX /data/mimir
           resources:
             requests:
               cpu: 10m

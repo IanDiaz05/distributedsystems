@@ -295,8 +295,8 @@ data:
     processors:
       memory_limiter:
         check_interval: 5s
-        limit_mib: 192
-        spike_limit_mib: 48
+        limit_mib: 128
+        spike_limit_mib: 32
       resource:
         attributes:
           - key: k8s.node.name
@@ -346,6 +346,10 @@ spec:
     spec:
       serviceAccountName: otel-collector
       tolerations:
+        - key: role
+          operator: Equal
+          value: transient-worker
+          effect: NoSchedule
         - operator: Exists
       containers:
         - name: otel-agent
@@ -363,10 +367,10 @@ spec:
               containerPort: 13133
           resources:
             requests:
-              cpu: 25m
+              cpu: 20m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 192Mi
           livenessProbe:
             httpGet:

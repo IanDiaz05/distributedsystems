@@ -52,6 +52,11 @@ spec:
     ignore-db-dir=lost+found
     max_connections = 150
     innodb_buffer_pool_size = 128M
+  livenessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 10
+    failureThreshold: 40
   resources:
     requests:
       cpu: 100m
