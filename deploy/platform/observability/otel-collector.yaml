@@ -363,11 +363,11 @@ spec:
               containerPort: 13133
           resources:
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 25m
+              memory: 64Mi
             limits:
-              cpu: 250m
-              memory: 256Mi
+              cpu: 200m
+              memory: 192Mi
           livenessProbe:
             httpGet:
               path: /

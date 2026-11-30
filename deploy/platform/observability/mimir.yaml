@@ -136,10 +136,13 @@ spec:
       initContainers:
         - name: init-dirs
           image: busybox:1.37
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command:
             - sh
             - -c
-            - mkdir -p /data/storage /data/blocks /data/tsdb /data/tsdb-sync /data/compactor /data/ruler /data/alertmanager
+            - mkdir -p /data/mimir/storage /data/mimir/blocks /data/mimir/tsdb /data/mimir/tsdb-sync /data/mimir/compactor /data/mimir/ruler /data/mimir/alertmanager && chown -R 10001:10001 /data/mimir
           resources:
             requests:
               cpu: 10m
@@ -154,8 +157,10 @@ spec:
         - name: mimir
           image: grafana/mimir:2.15.0
           imagePullPolicy: IfNotPresent
+          workingDir: /data
           args:
             - -config.file=/etc/mimir/mimir.yaml
+            - -activity-tracker.filepath=/data/metrics-activity.log
           ports:
             - name: http
               containerPort: 8080
@@ -186,6 +191,7 @@ spec:
               readOnly: true
             - name: data
               mountPath: /data
+              subPath: mimir
       volumes:
         - name: config
           configMap:
