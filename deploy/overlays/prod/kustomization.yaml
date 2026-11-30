@@ -8,6 +8,6 @@ images:
   - name: ghcr.io/iandiaz05/store-api
     newTag: sha-fb04895 # {"$imagepolicy": "flux-system:store-api:tag"}
   - name: ghcr.io/iandiaz05/store-web
-    newTag: sha-fb04895 # {"$imagepolicy": "flux-system:store-web:tag"}
+    newTag: sha-20261130085011-37f71a9 # {"$imagepolicy": "flux-system:store-web:tag"}
   - name: ghcr.io/iandiaz05/store-worker
     newTag: sha-ecbb213 # {"$imagepolicy": "flux-system:store-worker:tag"}
