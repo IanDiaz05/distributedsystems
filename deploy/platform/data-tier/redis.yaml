@@ -6,6 +6,26 @@ metadata:
 spec:
   sentinel:
     replicas: 3
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values:
+                    - zone-a
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 50
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: catalog-cache
+                  app.kubernetes.io/component: sentinel
+                  app.kubernetes.io/part-of: redis-failover
     customConfig:
       - down-after-milliseconds 5000
       - failover-timeout 30000
@@ -19,6 +39,26 @@ spec:
         memory: 64Mi
   redis:
     replicas: 3
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values:
+                    - zone-a
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 50
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: catalog-cache
+                  app.kubernetes.io/component: redis
+                  app.kubernetes.io/part-of: redis-failover
     customConfig:
       - save ""
       - appendonly no

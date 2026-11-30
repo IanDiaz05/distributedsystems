@@ -15,6 +15,29 @@ spec:
     provider: sops
     secretRef:
       name: sops-age
+  # MetalLB L2 ARP does not cross tailscale0. Publish Traefik on desktop's Tailscale IP.
+  patches:
+    - target:
+        group: helm.toolkit.fluxcd.io
+        version: v2
+        kind: HelmRelease
+        name: traefik
+        namespace: platform-system
+      patch: |-
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: traefik
+          namespace: platform-system
+        spec:
+          values:
+            nodeSelector:
+              kubernetes.io/hostname: desktop
+            service:
+              spec:
+                type: ClusterIP
+                externalIPs:
+                  - "100.123.61.16"
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -24,6 +47,54 @@ metadata:
 spec:
   interval: 5m
   path: ./deploy/platform/cert-manager
+  prune: true
+  wait: true
+  dependsOn:
+    - name: platform-operators
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  # Drop the Minikube MetalLB pool so prod does not advertise 192.168.49.80-90.
+  patches:
+    - target:
+        group: metallb.io
+        version: v1beta1
+        kind: IPAddressPool
+        name: store-dev-pool
+        namespace: platform-system
+      patch: |-
+        $patch: delete
+        apiVersion: metallb.io/v1beta1
+        kind: IPAddressPool
+        metadata:
+          name: store-dev-pool
+          namespace: platform-system
+    - target:
+        group: metallb.io
+        version: v1beta1
+        kind: L2Advertisement
+        name: store-dev-l2
+        namespace: platform-system
+      patch: |-
+        $patch: delete
+        apiVersion: metallb.io/v1beta1
+        kind: L2Advertisement
+        metadata:
+          name: store-dev-l2
+          namespace: platform-system
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: platform-longhorn
+  namespace: flux-system
+spec:
+  interval: 5m
+  path: ./deploy/platform/longhorn
   prune: true
   wait: true
   dependsOn:
@@ -49,6 +120,7 @@ spec:
   dependsOn:
     - name: platform-operators
     - name: platform-cert-manager
+    - name: platform-longhorn
   sourceRef:
     kind: GitRepository
     name: flux-system

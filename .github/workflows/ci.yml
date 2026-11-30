@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Node.js syntax
+        run: |
+          node --check application/index.js
+          node --check application/data-config.js
+          node --check application/catalog-cache.js
+
+      - name: Build API image
+        run: docker build --tag store-api:ci ./application
+
+      - name: Build web image
+        run: docker build --tag store-web:ci ./web
+
+      - name: Trivy scan API image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: store-api:ci
+          format: table
+          exit-code: "0"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+
+      - name: Trivy scan web image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: store-web:ci
+          format: table
+          exit-code: "0"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Kustomize overlays
+        run: |
+          kubectl kustomize deploy/overlays/dev >/dev/null
+          kubectl kustomize deploy/overlays/prod >/dev/null

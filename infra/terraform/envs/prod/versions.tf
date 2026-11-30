@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = ">= 2.35.0"
     }
+    helm = {
+      source  = "hashicorp/helm"
+      version = ">= 2.17.0, < 3.0.0"
+    }
     flux = {
       source  = "fluxcd/flux"
       version = ">= 1.5.0"
@@ -34,6 +38,13 @@ locals {
 provider "kubernetes" {
   config_path    = "~/.kube/config"
   config_context = var.cluster_name
+}
+
+provider "helm" {
+  kubernetes {
+    config_path    = "~/.kube/config"
+    config_context = var.cluster_name
+  }
 }
 
 provider "flux" {

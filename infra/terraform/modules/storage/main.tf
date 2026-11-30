@@ -13,4 +13,11 @@ resource "kubernetes_storage_class_v1" "store_replicated" {
   reclaim_policy         = "Retain"
   volume_binding_mode    = "WaitForFirstConsumer"
   allow_volume_expansion = true
+
+  parameters = var.storage_provisioner == "driver.longhorn.io" ? {
+    numberOfReplicas    = "2"
+    staleReplicaTimeout = "2880"
+    fromBackup          = ""
+    fsType              = "ext4"
+  } : {}
 }
