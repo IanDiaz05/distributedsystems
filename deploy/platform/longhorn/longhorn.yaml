@@ -50,8 +50,11 @@ spec:
       replicaSoftAntiAffinity: true
     persistence:
       defaultClass: false
+    # k3s v1.37 keeps kubelet state at /var/lib/kubelet. The historical
+    # /var/lib/rancher/k3s/agent/kubelet path is not watched, so the CSI
+    # registrar socket never lands in plugins_registry and CSINode stays empty.
     csi:
-      kubeletRootDir: /var/lib/rancher/k3s/agent/kubelet
+      kubeletRootDir: /var/lib/kubelet
     longhornManager:
       resources:
         requests:
