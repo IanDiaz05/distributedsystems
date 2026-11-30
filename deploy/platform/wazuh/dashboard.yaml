@@ -1,0 +1,213 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-dashboard-config
+  namespace: security
+data:
+  opensearch_dashboards.yml: |
+    server.host: 0.0.0.0
+    server.port: 5601
+    opensearch.hosts: https://wazuh-indexer.security.svc.cluster.local:9200
+    opensearch.ssl.verificationMode: certificate
+    opensearch.ssl.certificateAuthorities: ["/usr/share/wazuh-dashboard/certs/ca.crt"]
+    opensearch.requestHeadersWhitelist: ["securitytenant", "Authorization"]
+    opensearch_security.multitenancy.enabled: false
+    opensearch_security.readonly_mode.roles: ["kibana_read_only"]
+    server.ssl.enabled: true
+    server.ssl.key: "/usr/share/wazuh-dashboard/certs/tls.key"
+    server.ssl.certificate: "/usr/share/wazuh-dashboard/certs/tls.crt"
+    uiSettings.overrides.defaultRoute: /app/wz-home
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wazuh-dashboard
+  namespace: security
+  labels:
+    app: wazuh-dashboard
+    app.kubernetes.io/part-of: distributed-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wazuh-dashboard
+  template:
+    metadata:
+      labels:
+        app: wazuh-dashboard
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - desktop
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - zone-a
+      initContainers:
+        - name: render-wazuh-yml
+          image: busybox:1.37
+          env:
+            - name: WAZUH_API_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: WAZUH_API_USERNAME
+            - name: WAZUH_API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: WAZUH_API_PASSWORD
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              cat > /rendered/wazuh.yml <<EOF
+              hosts:
+                - default:
+                    url: https://wazuh-manager.security.svc.cluster.local
+                    port: 55000
+                    username: "${WAZUH_API_USERNAME}"
+                    password: "${WAZUH_API_PASSWORD}"
+                    run_as: false
+              EOF
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          volumeMounts:
+            - name: rendered-config
+              mountPath: /rendered
+      containers:
+        - name: wazuh-dashboard
+          image: wazuh/wazuh-dashboard:4.9.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: INDEXER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_USERNAME
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_PASSWORD
+            - name: WAZUH_API_URL
+              value: "https://wazuh-manager.security.svc.cluster.local"
+            - name: DASHBOARD_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: DASHBOARD_USERNAME
+            - name: DASHBOARD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: DASHBOARD_PASSWORD
+          ports:
+            - name: https
+              containerPort: 5601
+          resources:
+            requests:
+              cpu: 150m
+              memory: 384Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          readinessProbe:
+            tcpSocket:
+              port: 5601
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 5601
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: dashboard-certs
+              mountPath: /usr/share/wazuh-dashboard/certs
+              readOnly: true
+            - name: dashboard-config
+              mountPath: /usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
+              subPath: opensearch_dashboards.yml
+              readOnly: true
+            - name: rendered-config
+              mountPath: /usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+              subPath: wazuh.yml
+              readOnly: true
+      volumes:
+        - name: dashboard-certs
+          secret:
+            secretName: wazuh-dashboard-certs
+        - name: dashboard-config
+          configMap:
+            name: wazuh-dashboard-config
+        - name: rendered-config
+          emptyDir: {}
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: wazuh-https-transport
+  namespace: security
+spec:
+  insecureSkipVerify: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-dashboard
+  namespace: security
+  labels:
+    app: wazuh-dashboard
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: https
+    traefik.ingress.kubernetes.io/service.serverstransport: security-wazuh-https-transport@kubernetescrd
+spec:
+  type: ClusterIP
+  selector:
+    app: wazuh-dashboard
+  ports:
+    - name: https
+      port: 5601
+      targetPort: 5601
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wazuh-dashboard
+  namespace: security
+  annotations:
+    cert-manager.io/cluster-issuer: store-ca-issuer
+spec:
+  ingressClassName: platform-system-traefik
+  tls:
+    - hosts:
+        - wazuh.store.local
+      secretName: wazuh-ingress-tls
+  rules:
+    - host: wazuh.store.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wazuh-dashboard
+                port:
+                  number: 5601

@@ -9,6 +9,7 @@ spec:
   prune: true
   wait: true
   dependsOn:
+    - name: platform-pki
     - name: platform-data-tier
     - name: platform-rabbitmq
   sourceRef:

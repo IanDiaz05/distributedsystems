@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-agent-config
+  namespace: security
+data:
+  agent-local.conf: |
+    <ossec_config>
+      <syscheck>
+        <disabled>no</disabled>
+        <frequency>21600</frequency>
+        <scan_on_start>yes</scan_on_start>
+        <directories check_all="yes">/host/etc</directories>
+      </syscheck>
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/host/var/log/syslog</location>
+      </localfile>
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/host/var/log/auth.log</location>
+      </localfile>
+      <localfile>
+        <log_format>json</log_format>
+        <location>/host/var/lib/rancher/k3s/server/logs/audit.log</location>
+      </localfile>
+    </ossec_config>
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wazuh-agent
+  namespace: security
+  labels:
+    app: wazuh-agent
+    app.kubernetes.io/part-of: distributed-store
+spec:
+  selector:
+    matchLabels:
+      app: wazuh-agent
+  template:
+    metadata:
+      labels:
+        app: wazuh-agent
+    spec:
+      hostPID: true
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: wazuh-agent
+          image: wazuh/wazuh-agent:4.9.2
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          env:
+            - name: WAZUH_MANAGER
+              value: "wazuh-manager.security.svc.cluster.local"
+            - name: WAZUH_MANAGER_SERVER
+              value: "wazuh-manager.security.svc.cluster.local"
+            - name: WAZUH_AGENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: WAZUH_AGENT_GROUP
+              value: "k3s-nodes"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: host-etc
+              mountPath: /host/etc
+              readOnly: true
+            - name: host-var-log
+              mountPath: /host/var/log
+              readOnly: true
+            - name: host-k3s
+              mountPath: /host/var/lib/rancher/k3s
+              readOnly: true
+            - name: agent-extra-config
+              mountPath: /var/ossec/etc/shared/agent-local.conf
+              subPath: agent-local.conf
+              readOnly: true
+      volumes:
+        - name: host-etc
+          hostPath:
+            path: /etc
+        - name: host-var-log
+          hostPath:
+            path: /var/log
+        - name: host-k3s
+          hostPath:
+            path: /var/lib/rancher/k3s
+            type: DirectoryOrCreate
+        - name: agent-extra-config
+          configMap:
+            name: wazuh-agent-config

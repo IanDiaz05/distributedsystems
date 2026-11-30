@@ -15,6 +15,11 @@ spec:
       labels:
         app: web
     spec:
+      tolerations:
+        - key: role
+          operator: Equal
+          value: transient-worker
+          effect: NoSchedule
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
@@ -35,6 +40,16 @@ spec:
                 configMapKeyRef:
                   name: store-apps-config
                   key: API_UPSTREAM
+            - name: OTEL_COLLECTOR_GRPC
+              valueFrom:
+                configMapKeyRef:
+                  name: store-apps-config
+                  key: OTEL_COLLECTOR_GRPC
+            - name: OTEL_COLLECTOR_HTTP
+              valueFrom:
+                configMapKeyRef:
+                  name: store-apps-config
+                  key: OTEL_COLLECTOR_HTTP
           resources:
             requests:
               cpu: 50m

@@ -19,12 +19,23 @@ jobs:
 
       - name: Check Node.js syntax
         run: |
+          node --check application/telemetry.js
+          node --check application/rabbitmq.js
           node --check application/index.js
           node --check application/data-config.js
           node --check application/catalog-cache.js
+          node --check worker/telemetry.js
+          node --check worker/config.js
+          node --check worker/topology.js
+          node --check worker/handlers.js
+          node --check worker/index.js
+          node --check web/catalog.js
 
       - name: Build API image
         run: docker build --tag store-api:ci ./application
+
+      - name: Build worker image
+        run: docker build --tag store-worker:ci ./worker
 
       - name: Build web image
         run: docker build --tag store-web:ci ./web
@@ -33,6 +44,14 @@ jobs:
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: store-api:ci
+          format: table
+          exit-code: "0"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+
+      - name: Trivy scan worker image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: store-worker:ci
           format: table
           exit-code: "0"
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
@@ -48,7 +67,12 @@ jobs:
       - name: Setup kubectl
         uses: azure/setup-kubectl@v4
 
-      - name: Kustomize overlays
+      - name: Validate Kustomize manifests
         run: |
+          kubectl kustomize deploy/platform/cert-manager >/dev/null
+          kubectl kustomize deploy/platform/pki >/dev/null
+          kubectl kustomize deploy/platform/rabbitmq >/dev/null
+          kubectl kustomize deploy/platform/observability >/dev/null
+          kubectl kustomize deploy/platform/wazuh >/dev/null
           kubectl kustomize deploy/overlays/dev >/dev/null
           kubectl kustomize deploy/overlays/prod >/dev/null

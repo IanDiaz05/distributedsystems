@@ -1,0 +1,267 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-manager-config
+  namespace: security
+data:
+  ossec.conf: |
+    <ossec_config>
+      <global>
+        <jsonout_output>yes</jsonout_output>
+        <alerts_log>yes</alerts_log>
+        <logall>no</logall>
+        <logall_json>no</logall_json>
+        <email_notification>no</email_notification>
+        <agents_disconnection_time>10m</agents_disconnection_time>
+        <agents_disconnection_alert_time>0</agents_disconnection_alert_time>
+      </global>
+
+      <alerts>
+        <log_alert_level>3</log_alert_level>
+        <email_alert_level>12</email_alert_level>
+      </alerts>
+
+      <remote>
+        <connection>secure</connection>
+        <port>1514</port>
+        <protocol>tcp</protocol>
+        <queue_size>131072</queue_size>
+      </remote>
+
+      <auth>
+        <disabled>no</disabled>
+        <port>1515</port>
+        <use_source_ip>no</use_source_ip>
+        <purge>yes</purge>
+        <use_password>no</use_password>
+        <force>
+          <enabled>yes</enabled>
+          <key_mismatch>yes</key_mismatch>
+          <disconnected_time enabled="yes">1h</disconnected_time>
+          <after_registration_time>1h</after_registration_time>
+        </force>
+      </auth>
+
+      <syscheck>
+        <disabled>no</disabled>
+        <frequency>43200</frequency>
+        <scan_on_start>yes</scan_on_start>
+        <alert_new_files>yes</alert_new_files>
+        <directories check_all="yes" realtime="yes">/etc,/usr/bin,/usr/sbin</directories>
+        <ignore>/etc/mtab</ignore>
+        <ignore>/etc/hosts.deny</ignore>
+        <ignore>/etc/adjtime</ignore>
+      </syscheck>
+
+      <rootcheck>
+        <disabled>no</disabled>
+        <frequency>43200</frequency>
+      </rootcheck>
+
+      <sca>
+        <enabled>yes</enabled>
+        <scan_on_start>yes</scan_on_start>
+        <interval>12h</interval>
+      </sca>
+
+      <vulnerability-detection>
+        <enabled>yes</enabled>
+        <index-status>yes</index-status>
+        <feed-update-interval>60m</feed-update-interval>
+      </vulnerability-detection>
+
+      <indexer>
+        <enabled>yes</enabled>
+        <hosts>
+          <host>https://wazuh-indexer.security.svc.cluster.local:9200</host>
+        </hosts>
+        <ssl>
+          <certificate_authorities>
+            <ca>/etc/ssl/root-ca.pem</ca>
+          </certificate_authorities>
+          <certificate>/etc/ssl/filebeat.pem</certificate>
+          <key>/etc/ssl/filebeat.key</key>
+        </ssl>
+      </indexer>
+
+      <ruleset>
+        <decoder_dir>ruleset/decoders</decoder_dir>
+        <rule_dir>ruleset/rules</rule_dir>
+        <decoder_dir>etc/decoders</decoder_dir>
+        <rule_dir>etc/rules</rule_dir>
+      </ruleset>
+    </ossec_config>
+
+  local_rules.xml: |
+    <group name="local,kubernetes,distributed-store,">
+      <rule id="100100" level="7">
+        <match>kubectl exec|pods/exec|secrets</match>
+        <description>Kubernetes sensitive action detected (exec or secret access)</description>
+        <group>k8s_audit,privilege_escalation,</group>
+      </rule>
+      <rule id="100101" level="8">
+        <match>429 Too Many Requests</match>
+        <description>Traefik ingress rate limit triggered on distributed store</description>
+        <group>web,rate_limit,dos,</group>
+      </rule>
+      <rule id="100102" level="10">
+        <match>reviews.dlq|Permanent error on reviews.created</match>
+        <description>Malformed or hostile review payload routed to RabbitMQ DLQ</description>
+        <group>application,messaging,dlq,</group>
+      </rule>
+    </group>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-manager
+  namespace: security
+  labels:
+    app: wazuh-manager
+spec:
+  type: ClusterIP
+  selector:
+    app: wazuh-manager
+  ports:
+    - name: agent-events
+      port: 1514
+      targetPort: 1514
+      protocol: TCP
+    - name: agent-enroll
+      port: 1515
+      targetPort: 1515
+      protocol: TCP
+    - name: api
+      port: 55000
+      targetPort: 55000
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wazuh-manager
+  namespace: security
+  labels:
+    app: wazuh-manager
+    app.kubernetes.io/part-of: distributed-store
+spec:
+  serviceName: wazuh-manager
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wazuh-manager
+  template:
+    metadata:
+      labels:
+        app: wazuh-manager
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - desktop
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - zone-a
+      containers:
+        - name: wazuh-manager
+          image: wazuh/wazuh-manager:4.9.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: INDEXER_URL
+              value: "https://wazuh-indexer.security.svc.cluster.local:9200"
+            - name: INDEXER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_USERNAME
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_PASSWORD
+            - name: FILEBEAT_SSL_VERIFICATION_MODE
+              value: "certificate"
+            - name: SSL_CERTIFICATE_AUTHORITIES
+              value: "/etc/ssl/root-ca.pem"
+            - name: SSL_CERTIFICATE
+              value: "/etc/ssl/filebeat.pem"
+            - name: SSL_KEY
+              value: "/etc/ssl/filebeat.key"
+          ports:
+            - name: agent-events
+              containerPort: 1514
+            - name: agent-enroll
+              containerPort: 1515
+            - name: api
+              containerPort: 55000
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          readinessProbe:
+            tcpSocket:
+              port: 1514
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 1514
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: manager-data
+              mountPath: /var/ossec/data
+            - name: manager-logs
+              mountPath: /var/ossec/logs
+            - name: manager-config
+              mountPath: /wazuh-config-mount/etc/ossec.conf
+              subPath: ossec.conf
+              readOnly: true
+            - name: manager-config
+              mountPath: /wazuh-config-mount/etc/rules/local_rules.xml
+              subPath: local_rules.xml
+              readOnly: true
+            - name: filebeat-certs
+              mountPath: /etc/ssl/root-ca.pem
+              subPath: ca.crt
+              readOnly: true
+            - name: filebeat-certs
+              mountPath: /etc/ssl/filebeat.pem
+              subPath: tls.crt
+              readOnly: true
+            - name: filebeat-certs
+              mountPath: /etc/ssl/filebeat.key
+              subPath: tls.key
+              readOnly: true
+      volumes:
+        - name: manager-config
+          configMap:
+            name: wazuh-manager-config
+        - name: filebeat-certs
+          secret:
+            secretName: wazuh-filebeat-certs
+        - name: manager-logs
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: manager-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: store-replicated
+        resources:
+          requests:
+            storage: 5Gi

@@ -45,6 +45,16 @@ jobs:
             ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-api:sha-${{ steps.coords.outputs.short_sha }}
             ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-api:latest
 
+      - name: Build and push store-worker
+        id: worker
+        uses: docker/build-push-action@v6
+        with:
+          context: ./worker
+          push: true
+          tags: |
+            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker:sha-${{ steps.coords.outputs.short_sha }}
+            ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker:latest
+
       - name: Build and push store-web
         id: web
         uses: docker/build-push-action@v6
@@ -63,6 +73,14 @@ jobs:
           output-file: store-api.spdx.json
           upload-artifact: false
 
+      - name: SBOM store-worker
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ steps.coords.outputs.owner_lc }}/store-worker@${{ steps.worker.outputs.digest }}
+          format: spdx-json
+          output-file: store-worker.spdx.json
+          upload-artifact: false
+
       - name: SBOM store-web
         uses: anchore/sbom-action@v0
         with:
@@ -77,6 +95,7 @@ jobs:
           name: store-sboms
           path: |
             store-api.spdx.json
+            store-worker.spdx.json
             store-web.spdx.json
 
       - name: Install cosign
@@ -88,6 +107,13 @@ jobs:
         env:
           OWNER_LC: ${{ steps.coords.outputs.owner_lc }}
           API_DIGEST: ${{ steps.api.outputs.digest }}
+
+      - name: Sign store-worker
+        continue-on-error: true
+        run: cosign sign --yes "ghcr.io/${OWNER_LC}/store-worker@${WORKER_DIGEST}"
+        env:
+          OWNER_LC: ${{ steps.coords.outputs.owner_lc }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
 
       - name: Sign store-web
         continue-on-error: true

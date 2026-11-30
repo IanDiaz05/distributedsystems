@@ -1,0 +1,136 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: wazuh-selfsigned
+  namespace: security
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-root-ca
+  namespace: security
+spec:
+  isCA: true
+  commonName: wazuh-root-ca
+  subject:
+    organizations: ["Distributed Store"]
+    organizationalUnits: ["Security"]
+  secretName: wazuh-root-ca
+  duration: 87600h
+  renewBefore: 8760h
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  issuerRef:
+    name: wazuh-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: wazuh-ca-issuer
+  namespace: security
+spec:
+  ca:
+    secretName: wazuh-root-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-indexer-certs
+  namespace: security
+spec:
+  secretName: wazuh-indexer-certs
+  duration: 8760h
+  renewBefore: 720h
+  commonName: wazuh-indexer
+  subject:
+    organizations: ["Distributed Store"]
+    organizationalUnits: ["Wazuh"]
+  dnsNames:
+    - wazuh-indexer
+    - wazuh-indexer.security.svc
+    - wazuh-indexer.security.svc.cluster.local
+    - wazuh-indexer-0.wazuh-indexer-headless.security.svc.cluster.local
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  issuerRef:
+    name: wazuh-ca-issuer
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-admin-certs
+  namespace: security
+spec:
+  secretName: wazuh-admin-certs
+  duration: 8760h
+  renewBefore: 720h
+  commonName: admin
+  subject:
+    organizations: ["Distributed Store"]
+    organizationalUnits: ["Wazuh"]
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  issuerRef:
+    name: wazuh-ca-issuer
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-filebeat-certs
+  namespace: security
+spec:
+  secretName: wazuh-filebeat-certs
+  duration: 8760h
+  renewBefore: 720h
+  commonName: wazuh-manager
+  subject:
+    organizations: ["Distributed Store"]
+    organizationalUnits: ["Wazuh"]
+  dnsNames:
+    - wazuh-manager
+    - wazuh-manager.security.svc
+    - wazuh-manager.security.svc.cluster.local
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  issuerRef:
+    name: wazuh-ca-issuer
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-dashboard-certs
+  namespace: security
+spec:
+  secretName: wazuh-dashboard-certs
+  duration: 8760h
+  renewBefore: 720h
+  commonName: wazuh-dashboard
+  subject:
+    organizations: ["Distributed Store"]
+    organizationalUnits: ["Wazuh"]
+  dnsNames:
+    - wazuh-dashboard
+    - wazuh-dashboard.security.svc
+    - wazuh-dashboard.security.svc.cluster.local
+    - wazuh.store.local
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  issuerRef:
+    name: wazuh-ca-issuer
+    kind: Issuer

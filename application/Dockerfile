@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev && npm cache clean --force
 
-COPY index.js init-db.js data-config.js catalog-cache.js ./
+COPY telemetry.js index.js init-db.js data-config.js catalog-cache.js rabbitmq.js ./
 
 USER node
 

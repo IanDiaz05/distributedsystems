@@ -1,0 +1,204 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  interval: 30m
+  timeout: 10m
+  targetNamespace: observability
+  chart:
+    spec:
+      chart: grafana
+      version: ">=8.0.0 <9.0.0"
+      interval: 1h
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: observability
+  values:
+    replicas: 1
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - desktop
+          - weight: 50
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values:
+                    - zone-a
+    persistence:
+      enabled: true
+      storageClassName: store-replicated
+      size: 2Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    grafana.ini:
+      server:
+        domain: grafana.store.local
+        root_url: "https://grafana.store.local"
+      auth.anonymous:
+        enabled: false
+      feature_toggles:
+        enable: traceqlEditor tempoSearch tempoServiceGraph
+    sidecar:
+      dashboards:
+        enabled: true
+        label: grafana_dashboard
+        labelValue: "1"
+        searchNamespace: observability
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Mimir
+            uid: mimir
+            type: prometheus
+            access: proxy
+            url: http://mimir.observability.svc.cluster.local:8080/prometheus
+            isDefault: true
+            jsonData:
+              httpMethod: POST
+              exemplarTraceIdDestinations:
+                - name: trace_id
+                  datasourceUid: tempo
+          - name: Loki
+            uid: loki
+            type: loki
+            access: proxy
+            url: http://loki.observability.svc.cluster.local:3100
+            jsonData:
+              derivedFields:
+                - datasourceUid: tempo
+                  matcherRegex: "(?:trace_id|traceId)[=:\"]+([0-9a-f]{32})"
+                  name: TraceID
+                  url: "$${__value.raw}"
+          - name: Tempo
+            uid: tempo
+            type: tempo
+            access: proxy
+            url: http://tempo.observability.svc.cluster.local:3200
+            jsonData:
+              httpMethod: GET
+              tracesToLogsV2:
+                datasourceUid: loki
+                spanStartTimeShift: "-5m"
+                spanEndTimeShift: "5m"
+                filterByTraceID: true
+                filterBySpanID: false
+              tracesToMetrics:
+                datasourceUid: mimir
+              serviceMap:
+                datasourceUid: mimir
+              nodeGraph:
+                enabled: true
+    alerting:
+      rules.yaml:
+        apiVersion: 1
+        groups:
+          - orgId: 1
+            name: store-slo-and-queues
+            folder: Distributed Store
+            interval: 1m
+            rules:
+              - uid: rabbitmq-dlq-nonempty
+                title: RabbitMQ Dead-Letter Queue Has Messages
+                condition: C
+                data:
+                  - refId: A
+                    relativeTimeRange: { from: 300, to: 0 }
+                    datasourceUid: mimir
+                    model:
+                      expr: 'sum(rabbitmq_queue_messages{queue=~"reviews\\.dlq|catalog\\.dlq"})'
+                      refId: A
+                  - refId: C
+                    datasourceUid: __expr__
+                    model:
+                      type: threshold
+                      expression: A
+                      conditions:
+                        - evaluator: { params: [0], type: gt }
+                for: 1m
+                annotations:
+                  summary: "Messages detected in RabbitMQ DLQ (reviews.dlq or catalog.dlq)"
+                  runbook: "docs/runbooks/05-queue-backlog-and-dlq.md"
+              - uid: rabbitmq-queue-backlog
+                title: RabbitMQ Queue Backlog High
+                condition: C
+                data:
+                  - refId: A
+                    relativeTimeRange: { from: 300, to: 0 }
+                    datasourceUid: mimir
+                    model:
+                      expr: 'sum(rabbitmq_queue_messages_ready{queue=~"reviews\\.created|catalog\\.changed|catalog\\.refresh"})'
+                      refId: A
+                  - refId: C
+                    datasourceUid: __expr__
+                    model:
+                      type: threshold
+                      expression: A
+                      conditions:
+                        - evaluator: { params: [100], type: gt }
+                for: 2m
+                annotations:
+                  summary: "RabbitMQ ready message backlog exceeds 100 messages"
+                  runbook: "docs/runbooks/05-queue-backlog-and-dlq.md"
+              - uid: api-error-rate-slo
+                title: Store API High 5xx Error Rate (SLO Burn)
+                condition: C
+                data:
+                  - refId: A
+                    relativeTimeRange: { from: 300, to: 0 }
+                    datasourceUid: mimir
+                    model:
+                      expr: 'sum(rate(traces_spanmetrics_calls_total{service="store-api",status_code="STATUS_CODE_ERROR"}[5m])) / clamp_min(sum(rate(traces_spanmetrics_calls_total{service="store-api"}[5m])), 0.001)'
+                      refId: A
+                  - refId: C
+                    datasourceUid: __expr__
+                    model:
+                      type: threshold
+                      expression: A
+                      conditions:
+                        - evaluator: { params: [0.05], type: gt }
+                for: 2m
+                annotations:
+                  summary: "Store API error rate exceeds 5% over 5 minutes"
+                  runbook: "docs/runbooks/02-rollback.md"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: observability
+  annotations:
+    cert-manager.io/cluster-issuer: store-ca-issuer
+spec:
+  ingressClassName: platform-system-traefik
+  tls:
+    - hosts:
+        - grafana.store.local
+      secretName: grafana-tls
+  rules:
+    - host: grafana.store.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 80

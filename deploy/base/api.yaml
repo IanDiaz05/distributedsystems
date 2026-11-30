@@ -15,6 +15,11 @@ spec:
       labels:
         app: api
     spec:
+      tolerations:
+        - key: role
+          operator: Equal
+          value: transient-worker
+          effect: NoSchedule
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
@@ -33,6 +38,8 @@ spec:
             - configMapRef:
                 name: store-apps-config
           env:
+            - name: OTEL_SERVICE_NAME
+              value: store-api
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -43,6 +50,11 @@ spec:
                 secretKeyRef:
                   name: data-tier-credentials
                   key: MONGO_PASSWORD
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: RABBITMQ_URL
             - name: APPLICATION_NODE
               valueFrom:
                 fieldRef:

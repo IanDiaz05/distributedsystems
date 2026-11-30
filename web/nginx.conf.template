@@ -1,3 +1,12 @@
+otel_exporter {
+    endpoint ${OTEL_COLLECTOR_GRPC};
+    interval 5s;
+    batch_size 512;
+    batch_count 4;
+}
+
+otel_service_name "store-web";
+
 server {
     listen 8080;
     server_name _;
@@ -13,14 +22,33 @@ server {
     }
 
     location /api/ {
+        otel_trace on;
+        otel_trace_context propagate;
+        otel_span_name "$request_method $uri";
+        otel_span_attr "http.route" "/api";
+        otel_span_attr "web.node" "$hostname";
+
         proxy_pass ${API_UPSTREAM};
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Presentation-LB $http_x_presentation_lb;
         proxy_set_header X-Web-Node $hostname;
+        add_header X-Trace-ID $otel_trace_id always;
+    }
+
+    location /otel/ {
+        proxy_pass ${OTEL_COLLECTOR_HTTP};
+        proxy_set_header Host $host;
+        proxy_set_header Content-Type $http_content_type;
+        client_max_body_size 1m;
     }
 
     location / {
+        otel_trace on;
+        otel_trace_context propagate;
+        add_header X-Trace-ID $otel_trace_id always;
         try_files $uri $uri/ =404;
     }
 }

@@ -5,6 +5,8 @@ resources:
   - configmap.yaml
   - api.yaml
   - web.yaml
+  - worker.yaml
+  - middlewares.yaml
   - ingress.yaml
   - ha.yaml
   - network-policies.yaml

@@ -1,0 +1,20 @@
+{
+  "name": "store-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --import ./telemetry.js index.js"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/auto-instrumentations-node": "^0.50.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.52.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.52.1",
+    "@opentelemetry/sdk-node": "^0.52.1",
+    "amqplib": "^0.10.5",
+    "mongodb": "^6.17.0",
+    "mysql2": "^3.14.1",
+    "redis": "^5.5.6"
+  }
+}

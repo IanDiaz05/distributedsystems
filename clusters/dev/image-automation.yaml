@@ -17,6 +17,15 @@ spec:
   interval: 5m
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: store-worker
+  namespace: flux-system
+spec:
+  image: ghcr.io/iandiaz05/store-worker
+  interval: 5m
+---
+apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
 metadata:
   name: store-api
@@ -38,6 +47,20 @@ metadata:
 spec:
   imageRepositoryRef:
     name: store-web
+  filterTags:
+    pattern: ^sha-[0-9a-f]{7,40}$
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: store-worker
+  namespace: flux-system
+spec:
+  imageRepositoryRef:
+    name: store-worker
   filterTags:
     pattern: ^sha-[0-9a-f]{7,40}$
   policy:

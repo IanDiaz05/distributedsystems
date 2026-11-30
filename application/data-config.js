@@ -49,3 +49,12 @@ export const sentinelOptions = (env = process.env) => ({
     socket: { connectTimeout: 1000, reconnectStrategy: false },
   },
 });
+
+export const rabbitmqUrl = (env = process.env) => {
+  if (env.RABBITMQ_URL) return env.RABBITMQ_URL;
+  if (!env.RABBITMQ_HOST) return null;
+  const port = positiveInteger("RABBITMQ_PORT", 5672, env);
+  const user = encodeURIComponent(required("RABBITMQ_USER", env));
+  const pass = encodeURIComponent(required("RABBITMQ_PASSWORD", env));
+  return `amqp://${user}:${pass}@${env.RABBITMQ_HOST}:${port}`;
+};

@@ -27,3 +27,7 @@ spec:
       name: platform-rabbitmq
     - kind: Kustomization
       name: store-apps
+    - kind: Kustomization
+      name: platform-observability
+    - kind: Kustomization
+      name: platform-security

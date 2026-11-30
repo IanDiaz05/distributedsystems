@@ -1,0 +1,59 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: store-rabbitmq
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: store-rabbitmq
+    app.kubernetes.io/part-of: distributed-store
+spec:
+  replicas: 3
+  persistence:
+    storageClassName: store-replicated
+    storage: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # Soft 2+1 affinity: 2 replicas on desktop (zone-a) and 1 on debian (zone-b).
+  # No toleration for role=transient-worker:NoSchedule (workstation-8gb has no Longhorn).
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: topology.kubernetes.io/zone
+                operator: In
+                values:
+                  - zone-a
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 50
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: store-rabbitmq
+  rabbitmq:
+    additionalPlugins:
+      - rabbitmq_management
+      - rabbitmq_prometheus
+    additionalConfig: |
+      cluster_partition_handling = pause_minority
+      vm_memory_high_watermark.relative = 0.7
+      default_queue_type = quorum
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: store-rabbitmq
+  namespace: messaging
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: store-rabbitmq

@@ -1,9 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { MongoClient } from "mongodb";
 import mysql from "mysql2/promise";
 import { createSentinel } from "redis";
-import { mongoAuthSource, mongoUri, positiveInteger, required, sentinelOptions, sqlOptions } from "./data-config.js";
 import { createCatalogCache } from "./catalog-cache.js";
+import {
+  mongoAuthSource,
+  mongoUri,
+  positiveInteger,
+  rabbitmqUrl,
+  required,
+  sentinelOptions,
+  sqlOptions,
+} from "./data-config.js";
+import { createRabbitPublisher } from "./rabbitmq.js";
+import { injectTraceHeaders, resolveW3CTraceContext } from "./telemetry.js";
 
 const pool = mysql.createPool({
   ...sqlOptions(),
@@ -31,6 +42,7 @@ const mongo = new MongoClient(
 const redis = createSentinel(sentinelOptions());
 redis.on("error", (error) => console.error("Redis client error:", error));
 const cache = createCatalogCache(redis);
+const rabbit = createRabbitPublisher(rabbitmqUrl());
 
 class HttpError extends Error {
   constructor(statusCode, message, trace) {
@@ -58,20 +70,27 @@ const readJsonBody = async (request) => {
   }
 };
 
-const sendJson = (response, statusCode, payload, trace = []) => {
-  response.writeHead(statusCode, {
+const sendJson = (response, statusCode, payload, trace = [], traceCtx = null) => {
+  const headers = {
     "content-type": "application/json; charset=utf-8",
     "x-request-trace": trace.join(" -> "),
-  });
+  };
+  if (traceCtx?.traceparent) {
+    headers.traceparent = traceCtx.traceparent;
+    headers["x-trace-id"] = traceCtx.traceId;
+  }
+  response.writeHead(statusCode, headers);
   response.end(JSON.stringify(payload));
 };
 
 const start = async () => {
   await mongo.connect();
   cache.connect();
+  rabbit.connect();
   const reviews = mongo.db(required("MONGO_DB")).collection("product_reviews");
   const productsCacheKey = "store:products:cheapest";
   const server = createServer((request, response) => {
+    const traceCtx = resolveW3CTraceContext(request.headers);
     const trace = [
       request.headers["x-presentation-lb"] || "presentation-lb-unknown",
       request.headers["x-web-node"] || "web-node-unknown",
@@ -84,12 +103,12 @@ const start = async () => {
       if (request.method === "GET" && pathname === "/health") {
         await Promise.all([pool.query("SELECT 1"), mongo.db().command({ ping: 1 })]);
         sendJson(response, 200, { status: "ok", cache: redis.isReady ? "available" : "degraded" },
-          [...trace, "galera-proxy", "mongodb replica set"]);
+          [...trace, "galera-proxy", "mongodb replica set"], traceCtx);
         return;
       }
 
       if (request.method === "GET" && pathname === "/healthz") {
-        sendJson(response, 200, { status: "ok" }, trace);
+        sendJson(response, 200, { status: "ok" }, trace, traceCtx);
         return;
       }
 
@@ -101,8 +120,9 @@ const start = async () => {
             mariadb: "ok",
             mongodb: "ok",
             redis: redis.isReady ? "available" : "degraded",
+            rabbitmq: rabbit.isConfigured() ? (rabbit.isReady() ? "available" : "degraded") : "disabled",
           },
-        }, trace);
+        }, trace, traceCtx);
         return;
       }
 
@@ -111,7 +131,8 @@ const start = async () => {
           service: "store-catalog-api",
           products: "/products/cheapest",
           reviews: "/products/{sku}/reviews",
-        }, trace);
+          refresh: "/catalog/refresh",
+        }, trace, traceCtx);
         return;
       }
 
@@ -121,7 +142,7 @@ const start = async () => {
           try {
             const products = JSON.parse(cached.value);
             if (!Array.isArray(products)) throw new Error("Invalid cached catalog");
-            sendJson(response, 200, products, [...trace, "redis (cache hit)"]);
+            sendJson(response, 200, products, [...trace, "redis (cache hit)"], traceCtx);
             return;
           } catch {
             // A corrupt disposable entry is repopulated from the source of truth.
@@ -134,7 +155,20 @@ const start = async () => {
         );
         const stored = await cache.set(productsCacheKey, JSON.stringify(products));
         trace.push(stored.available ? "redis (cache write)" : "redis (cache write skipped)");
-        sendJson(response, 200, products, trace);
+        if (!stored.available && rabbit.isReady()) {
+          void rabbit
+            .publishCatalogRefresh(
+              {
+                eventId: randomUUID(),
+                reason: "cache-miss-fallback",
+                cacheKey: productsCacheKey,
+                requestedAt: new Date().toISOString(),
+              },
+              injectTraceHeaders({}, traceCtx),
+            )
+            .catch(() => {});
+        }
+        sendJson(response, 200, products, trace, traceCtx);
         return;
       }
 
@@ -143,11 +177,58 @@ const start = async () => {
         if (!removed.available) {
           throw new HttpError(503, "Catalog cache is unavailable; cache was not cleared", trace);
         }
+        let queuedCatalogChanged = false;
+        if (rabbit.isReady()) {
+          await rabbit.publishCatalogChanged(
+            {
+              eventId: randomUUID(),
+              reason: "manual-cache-clear",
+              keys: [productsCacheKey],
+              refresh: true,
+              requestedAt: new Date().toISOString(),
+            },
+            injectTraceHeaders({}, traceCtx),
+          );
+          queuedCatalogChanged = true;
+        }
         sendJson(
           response,
           200,
-          { cacheKey: productsCacheKey, cacheEntryRemoved: removed.value === 1 },
-          [...trace, "redis (delete catalog cache)"],
+          {
+            cacheKey: productsCacheKey,
+            cacheEntryRemoved: removed.value === 1,
+            queuedCatalogChanged,
+          },
+          [
+            ...trace,
+            "redis (delete catalog cache)",
+            ...(queuedCatalogChanged ? ["rabbitmq (catalog.changed)"] : []),
+          ],
+          traceCtx,
+        );
+        return;
+      }
+
+      if (request.method === "POST" && pathname === "/catalog/refresh") {
+        if (!rabbit.isReady()) {
+          throw new HttpError(503, "Messaging broker is unavailable; catalog refresh was not queued", trace);
+        }
+        const eventId = randomUUID();
+        await rabbit.publishCatalogRefresh(
+          {
+            eventId,
+            reason: "manual-refresh",
+            cacheKey: productsCacheKey,
+            requestedAt: new Date().toISOString(),
+          },
+          injectTraceHeaders({}, traceCtx),
+        );
+        sendJson(
+          response,
+          202,
+          { status: "queued", eventId, queue: "catalog.refresh", cacheKey: productsCacheKey },
+          [...trace, "rabbitmq (catalog.refresh)"],
+          traceCtx,
         );
         return;
       }
@@ -159,9 +240,9 @@ const start = async () => {
           .find({ sku: productSku })
           .sort({ createdAt: -1 })
           .limit(50)
-          .project({ _id: 0, reviewer: 1, rating: 1, comment: 1, createdAt: 1 })
+          .project({ _id: 0, reviewer: 1, rating: 1, comment: 1, createdAt: 1, eventId: 1 })
           .toArray();
-        sendJson(response, 200, { sku: productSku, reviews: productReviews }, [...trace, "mongodb"]);
+        sendJson(response, 200, { sku: productSku, reviews: productReviews }, [...trace, "mongodb"], traceCtx);
         return;
       }
 
@@ -193,19 +274,35 @@ const start = async () => {
         if (matches.length === 0) {
           throw new HttpError(404, "Product not found", trace);
         }
-        const review = {
+
+        const headerKey =
+          typeof request.headers["idempotency-key"] === "string" ? request.headers["idempotency-key"].trim() : "";
+        const eventId = headerKey || randomUUID();
+        const reviewEvent = {
+          eventId,
           sku: reviewMatch[1],
           reviewer,
           rating: body.rating,
           comment,
-          createdAt: new Date(),
+          createdAt: new Date().toISOString(),
         };
-        const result = await reviews.insertOne(review);
-        sendJson(response, 201, { id: result.insertedId.toString(), ...review }, [...trace, "mongodb (insert review)"]);
+
+        if (!rabbit.isReady()) {
+          throw new HttpError(503, "Review queue is temporarily unavailable", trace);
+        }
+
+        await rabbit.publishReviewCreated(reviewEvent, injectTraceHeaders({}, traceCtx));
+        sendJson(
+          response,
+          202,
+          { status: "queued", queue: "reviews.created", ...reviewEvent },
+          [...trace, "rabbitmq (reviews.created)"],
+          traceCtx,
+        );
         return;
       }
 
-      sendJson(response, 404, { error: "Not found" }, trace);
+      sendJson(response, 404, { error: "Not found" }, trace, traceCtx);
     })().catch((error) => {
       if (!(error instanceof HttpError)) {
         console.error("Request failed:", error);
@@ -219,6 +316,7 @@ const start = async () => {
         error instanceof HttpError ? error.statusCode : 503,
         { error: error instanceof HttpError ? error.message : "Service temporarily unavailable" },
         error instanceof HttpError && error.trace ? error.trace : trace,
+        traceCtx,
       );
     });
   });
@@ -230,7 +328,7 @@ const start = async () => {
   const shutdown = () => {
     cache.close();
     server.close(() => {
-      void Promise.all([pool.end(), mongo.close()]).then(() => process.exit(0));
+      void Promise.allSettled([rabbit.close(), pool.end(), mongo.close()]).then(() => process.exit(0));
     });
   };
   process.on("SIGINT", shutdown);

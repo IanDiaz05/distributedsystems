@@ -19,3 +19,9 @@ data:
   REDIS_SENTINELS: rfs-catalog-cache.data-tier.svc.cluster.local:26379
   REDIS_MASTER_NAME: catalog-cache
   API_UPSTREAM: http://api.store-apps.svc.cluster.local:8080/
+  WORKER_PREFETCH: "10"
+  HEALTH_PORT: "8081"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector-gateway.observability.svc.cluster.local:4318
+  OTEL_COLLECTOR_GRPC: otel-collector-gateway.observability.svc.cluster.local:4317
+  OTEL_COLLECTOR_HTTP: http://otel-collector-gateway.observability.svc.cluster.local:4318/
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment=k3s,service.namespace=store-apps

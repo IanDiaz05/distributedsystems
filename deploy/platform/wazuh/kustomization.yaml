@@ -1,3 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: []
+resources:
+  - certs.yaml
+  - credentials-init.yaml
+  - indexer.yaml
+  - manager.yaml
+  - dashboard.yaml
+  - agent-daemonset.yaml

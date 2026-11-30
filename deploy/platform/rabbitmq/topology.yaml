@@ -1,0 +1,322 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-topology
+  namespace: messaging
+  labels:
+    app.kubernetes.io/part-of: distributed-store
+data:
+  definitions.json: |
+    {
+      "exchanges": [
+        {
+          "name": "store.events",
+          "vhost": "/",
+          "type": "topic",
+          "durable": true,
+          "auto_delete": false,
+          "internal": false,
+          "arguments": {}
+        },
+        {
+          "name": "store.dlx",
+          "vhost": "/",
+          "type": "direct",
+          "durable": true,
+          "auto_delete": false,
+          "internal": false,
+          "arguments": {}
+        }
+      ],
+      "queues": [
+        {
+          "name": "reviews.created",
+          "vhost": "/",
+          "durable": true,
+          "auto_delete": false,
+          "arguments": {
+            "x-queue-type": "quorum",
+            "x-dead-letter-exchange": "store.dlx",
+            "x-dead-letter-routing-key": "reviews.dlq",
+            "x-delivery-limit": 5
+          }
+        },
+        {
+          "name": "reviews.dlq",
+          "vhost": "/",
+          "durable": true,
+          "auto_delete": false,
+          "arguments": {
+            "x-queue-type": "quorum"
+          }
+        },
+        {
+          "name": "catalog.changed",
+          "vhost": "/",
+          "durable": true,
+          "auto_delete": false,
+          "arguments": {
+            "x-queue-type": "quorum",
+            "x-dead-letter-exchange": "store.dlx",
+            "x-dead-letter-routing-key": "catalog.dlq",
+            "x-delivery-limit": 5
+          }
+        },
+        {
+          "name": "catalog.refresh",
+          "vhost": "/",
+          "durable": true,
+          "auto_delete": false,
+          "arguments": {
+            "x-queue-type": "quorum",
+            "x-dead-letter-exchange": "store.dlx",
+            "x-dead-letter-routing-key": "catalog.dlq",
+            "x-delivery-limit": 5
+          }
+        },
+        {
+          "name": "catalog.dlq",
+          "vhost": "/",
+          "durable": true,
+          "auto_delete": false,
+          "arguments": {
+            "x-queue-type": "quorum"
+          }
+        }
+      ],
+      "bindings": [
+        {
+          "source": "store.events",
+          "vhost": "/",
+          "destination": "reviews.created",
+          "destination_type": "queue",
+          "routing_key": "reviews.created",
+          "arguments": {}
+        },
+        {
+          "source": "store.events",
+          "vhost": "/",
+          "destination": "catalog.changed",
+          "destination_type": "queue",
+          "routing_key": "catalog.changed",
+          "arguments": {}
+        },
+        {
+          "source": "store.events",
+          "vhost": "/",
+          "destination": "catalog.refresh",
+          "destination_type": "queue",
+          "routing_key": "catalog.refresh",
+          "arguments": {}
+        },
+        {
+          "source": "store.dlx",
+          "vhost": "/",
+          "destination": "reviews.dlq",
+          "destination_type": "queue",
+          "routing_key": "reviews.dlq",
+          "arguments": {}
+        },
+        {
+          "source": "store.dlx",
+          "vhost": "/",
+          "destination": "catalog.dlq",
+          "destination_type": "queue",
+          "routing_key": "catalog.dlq",
+          "arguments": {}
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rabbitmq-bootstrap
+  namespace: messaging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rabbitmq-bootstrap-read-secret
+  namespace: messaging
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["store-rabbitmq-default-user"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rabbitmq-bootstrap-read-secret
+  namespace: messaging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rabbitmq-bootstrap-read-secret
+subjects:
+  - kind: ServiceAccount
+    name: rabbitmq-bootstrap
+    namespace: messaging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rabbitmq-bootstrap-sync-secret
+  namespace: store-apps
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rabbitmq-bootstrap-sync-secret
+  namespace: store-apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rabbitmq-bootstrap-sync-secret
+subjects:
+  - kind: ServiceAccount
+    name: rabbitmq-bootstrap
+    namespace: messaging
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rabbitmq-bootstrap
+  namespace: messaging
+spec:
+  backoffLimit: 30
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      serviceAccountName: rabbitmq-bootstrap
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: topology
+          configMap:
+            name: rabbitmq-topology
+      containers:
+        - name: bootstrap
+          image: curlimages/curl:8.11.1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: topology
+              mountPath: /etc/rabbitmq-topology
+              readOnly: true
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+              CA_CERT="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+              K8S_API="https://kubernetes.default.svc"
+
+              echo "Waiting for Secret/store-rabbitmq-default-user in messaging..."
+              SECRET_JSON=""
+              for attempt in $(seq 1 60); do
+                if SECRET_JSON="$(curl -fsS --cacert "${CA_CERT}" \
+                  -H "Authorization: Bearer ${SA_TOKEN}" \
+                  "${K8S_API}/api/v1/namespaces/messaging/secrets/store-rabbitmq-default-user" 2>/dev/null)"; then
+                  break
+                fi
+                sleep 5
+              done
+              [ -n "${SECRET_JSON}" ] || { echo "Timed out waiting for store-rabbitmq-default-user"; exit 1; }
+
+              b64_extract() {
+                key="$1"
+                printf '%s' "${SECRET_JSON}" \
+                  | tr -d '\n' \
+                  | sed -n "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" \
+                  | base64 -d \
+                  | tr -d '\r\n'
+              }
+
+              RMQ_USER="$(b64_extract username)"
+              RMQ_PASS="$(b64_extract password)"
+              RMQ_HOST="store-rabbitmq.messaging.svc.cluster.local"
+              RMQ_PORT="5672"
+              RMQ_URL="amqp://${RMQ_USER}:${RMQ_PASS}@${RMQ_HOST}:${RMQ_PORT}"
+
+              echo "Waiting for RabbitMQ Management API on ${RMQ_HOST}:15672..."
+              for attempt in $(seq 1 60); do
+                if curl -fsS -u "${RMQ_USER}:${RMQ_PASS}" \
+                  "http://${RMQ_HOST}:15672/api/overview" >/dev/null 2>&1; then
+                  break
+                fi
+                sleep 5
+              done
+
+              echo "Applying declarative RabbitMQ topology (exchanges, quorum queues, DLQs)..."
+              curl -fsS -u "${RMQ_USER}:${RMQ_PASS}" \
+                -H "Content-Type: application/json" \
+                -X POST \
+                --data-binary @/etc/rabbitmq-topology/definitions.json \
+                "http://${RMQ_HOST}:15672/api/definitions"
+
+              echo "Syncing RabbitMQ credentials into store-apps/rabbitmq-credentials..."
+              PAYLOAD=$(cat <<EOF
+              {
+                "apiVersion": "v1",
+                "kind": "Secret",
+                "metadata": {
+                  "name": "rabbitmq-credentials",
+                  "namespace": "store-apps",
+                  "labels": {
+                    "app.kubernetes.io/part-of": "distributed-store",
+                    "app.kubernetes.io/managed-by": "rabbitmq-bootstrap"
+                  }
+                },
+                "type": "Opaque",
+                "stringData": {
+                  "RABBITMQ_USER": "${RMQ_USER}",
+                  "RABBITMQ_PASSWORD": "${RMQ_PASS}",
+                  "RABBITMQ_HOST": "${RMQ_HOST}",
+                  "RABBITMQ_PORT": "${RMQ_PORT}",
+                  "RABBITMQ_URL": "${RMQ_URL}"
+                }
+              }
+              EOF
+              )
+
+              HTTP_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --cacert "${CA_CERT}" \
+                -H "Authorization: Bearer ${SA_TOKEN}" \
+                "${K8S_API}/api/v1/namespaces/store-apps/secrets/rabbitmq-credentials")"
+
+              if [ "${HTTP_CODE}" = "200" ]; then
+                curl -fsS --cacert "${CA_CERT}" \
+                  -H "Authorization: Bearer ${SA_TOKEN}" \
+                  -H "Content-Type: application/json" \
+                  -X PUT -d "${PAYLOAD}" \
+                  "${K8S_API}/api/v1/namespaces/store-apps/secrets/rabbitmq-credentials" >/dev/null
+              else
+                curl -fsS --cacert "${CA_CERT}" \
+                  -H "Authorization: Bearer ${SA_TOKEN}" \
+                  -H "Content-Type: application/json" \
+                  -X POST -d "${PAYLOAD}" \
+                  "${K8S_API}/api/v1/namespaces/store-apps/secrets" >/dev/null
+              fi
+              echo "RabbitMQ topology and store-apps credentials synced successfully."

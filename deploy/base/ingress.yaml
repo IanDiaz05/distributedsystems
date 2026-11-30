@@ -1,14 +1,64 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: store-tls
+  namespace: store-apps
+spec:
+  secretName: store-tls
+  duration: 2160h
+  renewBefore: 360h
+  commonName: store.local
+  dnsNames:
+    - store.local
+    - localhost
+  ipAddresses:
+    - 100.123.61.16
+  issuerRef:
+    name: store-ca-issuer
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: store
   namespace: store-apps
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: store-apps-store-rate-limit@kubernetescrd,store-apps-store-security-headers@kubernetescrd
 spec:
   ingressClassName: platform-system-traefik
+  tls:
+    - hosts:
+        - store.local
+      secretName: store-tls
   rules:
     - http:
         paths:
           - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: store-api
+  namespace: store-apps
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: store-apps-store-api-rate-limit@kubernetescrd,store-apps-store-security-headers@kubernetescrd
+spec:
+  ingressClassName: platform-system-traefik
+  tls:
+    - hosts:
+        - store.local
+      secretName: store-tls
+  rules:
+    - http:
+        paths:
+          - path: /api
             pathType: Prefix
             backend:
               service:
