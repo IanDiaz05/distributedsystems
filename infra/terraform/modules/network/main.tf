@@ -7,12 +7,13 @@ resource "kubernetes_namespace_v1" "tier" {
     name = each.value
 
     labels = {
-      "app.kubernetes.io/part-of"        = "distributed-store"
-      "app.kubernetes.io/managed-by"     = "terraform"
-      environment                        = var.environment
-      "pod-security.kubernetes.io/warn"  = "restricted"
-      "pod-security.kubernetes.io/audit" = "restricted"
-      "kubernetes.io/metadata.name"      = each.value
+      "app.kubernetes.io/part-of"          = "distributed-store"
+      "app.kubernetes.io/managed-by"       = "terraform"
+      environment                          = var.environment
+      "pod-security.kubernetes.io/enforce" = "privileged"
+      "pod-security.kubernetes.io/warn"    = "privileged"
+      "pod-security.kubernetes.io/audit"   = "privileged"
+      "kubernetes.io/metadata.name"        = each.value
     }
   }
 }

@@ -53,6 +53,9 @@ spec:
     # k3s v1.37 keeps kubelet state at /var/lib/kubelet. The historical
     # /var/lib/rancher/k3s/agent/kubelet path is not watched, so the CSI
     # registrar socket never lands in plugins_registry and CSINode stays empty.
+    # After changing kubeletRootDir, delete the CSI controller Deployments
+    # (csi-provisioner/attacher/resizer/snapshotter) so driver-deployer
+    # recreates them with the new socket hostPath; the node plugin alone is not enough.
     csi:
       kubeletRootDir: /var/lib/kubelet
     longhornManager:

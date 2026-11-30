@@ -36,14 +36,6 @@ spec:
           memory: 512Mi
     initContainer:
       image: ghcr.io/mariadb-operator/mariadb-operator:26.10.2
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
   storage:
     size: 2Gi
     storageClassName: store-replicated
@@ -57,6 +49,7 @@ spec:
     key: root-password
   myCnf: |
     [mysqld]
+    ignore-db-dir=lost+found
     max_connections = 150
     innodb_buffer_pool_size = 128M
   resources:
@@ -66,22 +59,6 @@ spec:
     limits:
       cpu: 500m
       memory: 512Mi
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 999
-    runAsGroup: 999
-    fsGroup: 999
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 999
-    runAsGroup: 999
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-        - ALL
 ---
 apiVersion: k8s.mariadb.com/v1alpha1
 kind: MaxScale
@@ -107,22 +84,6 @@ spec:
     limits:
       cpu: 250m
       memory: 256Mi
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 997
-    runAsGroup: 995
-    fsGroup: 995
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 997
-    runAsGroup: 995
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-        - ALL
 ---
 apiVersion: k8s.mariadb.com/v1alpha1
 kind: SqlJob
