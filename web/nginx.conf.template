@@ -1,5 +1,18 @@
+# CoreDNS in k3s. Resolve OTel at request time so NGINX can start before
+# otel-collector-gateway exists (platform-observability depends on store-apps).
+# envsubst only replaces API_UPSTREAM / OTEL_COLLECTOR_* (see Dockerfile).
+resolver 10.43.0.10 valid=30s ipv6=off;
+
+map $host $otel_grpc_upstream {
+    default ${OTEL_COLLECTOR_GRPC};
+}
+
+map $host $otel_http_upstream {
+    default ${OTEL_COLLECTOR_HTTP};
+}
+
 otel_exporter {
-    endpoint ${OTEL_COLLECTOR_GRPC};
+    endpoint $otel_grpc_upstream;
     interval 5s;
     batch_size 512;
     batch_count 4;
@@ -39,10 +52,18 @@ server {
     }
 
     location /otel/ {
-        proxy_pass ${OTEL_COLLECTOR_HTTP};
+        rewrite ^/otel/(.*)$ /$1 break;
+        proxy_pass $otel_http_upstream;
         proxy_set_header Host $host;
         proxy_set_header Content-Type $http_content_type;
         client_max_body_size 1m;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 5s;
+        error_page 502 503 504 =204 @otel_unavailable;
+    }
+
+    location @otel_unavailable {
+        return 204;
     }
 
     location / {

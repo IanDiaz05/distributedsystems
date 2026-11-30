@@ -17,7 +17,10 @@ data:
   MONGO_USER: store_reviews_app
   MONGO_AUTH_SOURCE: admin
   REDIS_SENTINELS: rfs-catalog-cache.data-tier.svc.cluster.local:26379
-  REDIS_MASTER_NAME: catalog-cache
+  # Spotahome redis-operator always registers the Sentinel monitor name as
+  # "mymaster" (not the RedisFailover CR name). docker-compose still uses
+  # REDIS_MASTER_NAME=catalog-cache for the Compose sentinel stack.
+  REDIS_MASTER_NAME: mymaster
   API_UPSTREAM: http://api.store-apps.svc.cluster.local:8080/
   WORKER_PREFETCH: "10"
   HEALTH_PORT: "8081"

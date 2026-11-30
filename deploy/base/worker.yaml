@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         app: worker
+      annotations:
+        store.local/config-revision: redis-master-mymaster
     spec:
       tolerations:
         - key: role
