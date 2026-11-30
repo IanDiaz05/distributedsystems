@@ -57,6 +57,11 @@ spec:
     periodSeconds: 10
     timeoutSeconds: 10
     failureThreshold: 40
+  startupProbe:
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 10
+    failureThreshold: 60
   resources:
     requests:
       cpu: 100m
