@@ -10,6 +10,7 @@ spec:
   commonName: store.local
   dnsNames:
     - store.local
+    - api.store.local
     - localhost
   ipAddresses:
     - 100.123.61.16
@@ -32,8 +33,17 @@ spec:
         - store.local
       secretName: store-tls
   rules:
-    - http:
+    - host: store.local
+      http:
         paths:
+          # SPA origin keeps relative /api/... calls on store.local (web nginx proxies to api).
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 8080
           - path: /
             pathType: Prefix
             backend:
@@ -53,15 +63,16 @@ spec:
   ingressClassName: platform-system-traefik
   tls:
     - hosts:
-        - store.local
+        - api.store.local
       secretName: store-tls
   rules:
-    - http:
+    - host: api.store.local
+      http:
         paths:
-          - path: /api
+          - path: /
             pathType: Prefix
             backend:
               service:
-                name: web
+                name: api
                 port:
                   number: 8080
