@@ -192,6 +192,39 @@ spec:
           volumeMounts:
             - name: rendered-internal-users
               mountPath: /rendered
+        - name: normalize-admin-key
+          # securityadmin.sh requires PKCS#8; convert PKCS#1 (BEGIN RSA PRIVATE KEY) if present.
+          image: alpine:3.20
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              apk add --no-cache openssl >/dev/null
+              cp /in/ca.crt /out/ca.crt
+              cp /in/tls.crt /out/tls.crt
+              if grep -q "BEGIN RSA PRIVATE KEY" /in/tls.key; then
+                openssl pkcs8 -topk8 -nocrypt -in /in/tls.key -out /out/tls.key
+                echo "Converted admin tls.key PKCS#1 -> PKCS#8"
+              else
+                cp /in/tls.key /out/tls.key
+                echo "Admin tls.key already PKCS#8"
+              fi
+              chmod 400 /out/tls.key
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: admin-certs
+              mountPath: /in
+              readOnly: true
+            - name: admin-certs-pkcs8
+              mountPath: /out
       containers:
         - name: wazuh-indexer
           image: wazuh/wazuh-indexer:4.9.2
@@ -337,7 +370,7 @@ spec:
               cpu: 250m
               memory: 512Mi
           volumeMounts:
-            - name: admin-certs
+            - name: admin-certs-pkcs8
               mountPath: /certs/admin
               readOnly: true
       volumes:
@@ -352,6 +385,8 @@ spec:
           secret:
             secretName: wazuh-admin-certs
             defaultMode: 0400
+        - name: admin-certs-pkcs8
+          emptyDir: {}
         - name: rendered-internal-users
           emptyDir: {}
   volumeClaimTemplates:

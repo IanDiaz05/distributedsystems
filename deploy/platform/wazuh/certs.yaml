@@ -62,7 +62,7 @@ spec:
     - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS1
+    encoding: PKCS8
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -87,7 +87,7 @@ spec:
     - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS1
+    encoding: PKCS8
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -117,7 +117,7 @@ spec:
     - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS1
+    encoding: PKCS8
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -148,7 +148,7 @@ spec:
     - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS1
+    encoding: PKCS8
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer

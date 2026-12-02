@@ -25,6 +25,38 @@ data:
         <location>/host/var/lib/rancher/k3s/server/logs/audit.log</location>
       </localfile>
     </ossec_config>
+  entrypoint.sh: |
+    #!/bin/bash
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    AGENT_VERSION="${WAZUH_AGENT_VERSION:-4.9.2-1}"
+
+    apt-get update
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg procps
+    curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH \
+      | gpg --dearmor -o /usr/share/keyrings/wazuh.gpg
+    chmod 644 /usr/share/keyrings/wazuh.gpg
+    echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" \
+      > /etc/apt/sources.list.d/wazuh.list
+    apt-get update
+    WAZUH_MANAGER="${WAZUH_MANAGER}" \
+      WAZUH_AGENT_GROUP="${WAZUH_AGENT_GROUP:-default}" \
+      WAZUH_AGENT_NAME="${WAZUH_AGENT_NAME:-$(hostname)}" \
+      apt-get install -y --no-install-recommends "wazuh-agent=${AGENT_VERSION}"
+
+    # Pin manager address even if package postinst skipped env substitution.
+    if [ -f /var/ossec/etc/ossec.conf ]; then
+      sed -i "s#<address>.*</address>#<address>${WAZUH_MANAGER}</address>#" /var/ossec/etc/ossec.conf
+    fi
+
+    if [ -f /wazuh-config-mount/agent-local.conf ]; then
+      mkdir -p /var/ossec/etc
+      cat /wazuh-config-mount/agent-local.conf >> /var/ossec/etc/ossec.conf
+    fi
+
+    /var/ossec/bin/wazuh-control start
+    touch /tmp/wazuh-agent-started
+    exec tail -F /var/ossec/logs/ossec.log
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -56,15 +88,20 @@ spec:
           effect: NoSchedule
       containers:
         - name: wazuh-agent
-          image: wazuh/wazuh-agent:4.9.2
+          # wazuh/wazuh-agent:4.9.2 does not exist on Docker Hub (tags start at 4.13.0,
+          # which require manager >= 4.13). Install the matching 4.9.2 APT package instead.
+          image: debian:bookworm-slim
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
+          command: ["/bin/bash", "/wazuh-config-mount/entrypoint.sh"]
           env:
             - name: WAZUH_MANAGER
               value: "wazuh-manager.security.svc.cluster.local"
             - name: WAZUH_MANAGER_SERVER
               value: "wazuh-manager.security.svc.cluster.local"
+            - name: WAZUH_AGENT_VERSION
+              value: "4.9.2-1"
             - name: WAZUH_AGENT_NAME
               valueFrom:
                 fieldRef:
@@ -77,7 +114,18 @@ spec:
               memory: 128Mi
             limits:
               cpu: 250m
-              memory: 256Mi
+              memory: 384Mi
+          startupProbe:
+            exec:
+              command: ["test", "-f", "/tmp/wazuh-agent-started"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            exec:
+              command: ["/var/ossec/bin/wazuh-control", "status"]
+            periodSeconds: 15
+            timeoutSeconds: 5
           volumeMounts:
             - name: host-etc
               mountPath: /host/etc
@@ -89,8 +137,7 @@ spec:
               mountPath: /host/var/lib/rancher/k3s
               readOnly: true
             - name: agent-extra-config
-              mountPath: /var/ossec/etc/shared/agent-local.conf
-              subPath: agent-local.conf
+              mountPath: /wazuh-config-mount
               readOnly: true
       volumes:
         - name: host-etc
@@ -106,3 +153,4 @@ spec:
         - name: agent-extra-config
           configMap:
             name: wazuh-agent-config
+            defaultMode: 0755
