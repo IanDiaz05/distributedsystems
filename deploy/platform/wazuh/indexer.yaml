@@ -307,6 +307,35 @@ spec:
             - |
               HASH_TOOL=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh
               ADMIN_SH=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh
+              mkdir -p /tmp/admin-certs
+              cp /certs/admin/ca.crt /tmp/admin-certs/ca.crt
+              cp /certs/admin/tls.crt /tmp/admin-certs/tls.crt
+              python3 - /certs/admin/tls.key /tmp/admin-certs/tls.key <<'PY'
+              import base64, pathlib, sys, textwrap
+              src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+              pem = src.read_text()
+              def body(text):
+                  lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("-----")]
+                  return base64.b64decode("".join(lines))
+              def to_pem(der, kind):
+                  wrapped = "\n".join(textwrap.wrap(base64.b64encode(der).decode("ascii"), 64))
+                  return f"-----BEGIN {kind}-----\n{wrapped}\n-----END {kind}-----\n"
+              def enc_len(n):
+                  if n < 0x80:
+                      return bytes([n])
+                  raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+                  return bytes([0x80 | len(raw)]) + raw
+              def tlv(tag, content):
+                  return bytes([tag]) + enc_len(len(content)) + content
+              if "BEGIN RSA PRIVATE KEY" in pem:
+                  pkcs1 = body(pem)
+                  algid = bytes.fromhex("300d06092a864886f70d0101010500")
+                  pkcs8 = tlv(0x30, bytes.fromhex("020100") + algid + tlv(0x04, pkcs1))
+                  dst.write_text(to_pem(pkcs8, "PRIVATE KEY"))
+              else:
+                  dst.write_text(pem)
+              PY
+              chmod 400 /tmp/admin-certs/tls.key
               ADMIN_HASH="$("${HASH_TOOL}" -p "${INDEXER_PASSWORD}" | tail -n 1)"
               KIBANA_HASH="$("${HASH_TOOL}" -p "${DASHBOARD_PASSWORD}" | tail -n 1)"
               cat > /tmp/internal_users.yml <<EOF
@@ -333,9 +362,9 @@ spec:
                   -icl -nhnv \
                   -h 127.0.0.1 \
                   -p 9200 \
-                  -cacert /certs/admin/ca.crt \
-                  -cert /certs/admin/tls.crt \
-                  -key /certs/admin/tls.key
+                  -cacert /tmp/admin-certs/ca.crt \
+                  -cert /tmp/admin-certs/tls.crt \
+                  -key /tmp/admin-certs/tls.key
               }
 
               i=0

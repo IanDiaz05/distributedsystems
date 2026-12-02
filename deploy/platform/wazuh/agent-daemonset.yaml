@@ -30,6 +30,13 @@ data:
     set -eu
     export DEBIAN_FRONTEND=noninteractive
     AGENT_VERSION="${WAZUH_AGENT_VERSION:-4.9.2-1}"
+    MANAGER="${WAZUH_MANAGER:-wazuh-manager.security.svc.cluster.local}"
+    # Kubernetes service links inject WAZUH_MANAGER_PORT=tcp://<clusterIP>:1514
+    # which the Debian postinst writes into <port>. Force a numeric port.
+    export WAZUH_MANAGER_PORT="${WAZUH_MANAGER_PORT:-1514}"
+    case "${WAZUH_MANAGER_PORT}" in
+      *[!0-9]*) export WAZUH_MANAGER_PORT=1514 ;;
+    esac
 
     apt-get update
     apt-get install -y --no-install-recommends ca-certificates curl gnupg procps
@@ -39,21 +46,30 @@ data:
     echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" \
       > /etc/apt/sources.list.d/wazuh.list
     apt-get update
-    WAZUH_MANAGER="${WAZUH_MANAGER}" \
+    WAZUH_MANAGER="${MANAGER}" \
+      WAZUH_MANAGER_PORT="${WAZUH_MANAGER_PORT}" \
       WAZUH_AGENT_GROUP="${WAZUH_AGENT_GROUP:-default}" \
       WAZUH_AGENT_NAME="${WAZUH_AGENT_NAME:-$(hostname)}" \
       apt-get install -y --no-install-recommends "wazuh-agent=${AGENT_VERSION}"
+    rm -rf /var/lib/apt/lists/*
 
-    # Pin manager address even if package postinst skipped env substitution.
-    if [ -f /var/ossec/etc/ossec.conf ]; then
-      sed -i "s#<address>.*</address>#<address>${WAZUH_MANAGER}</address>#" /var/ossec/etc/ossec.conf
-    fi
+    CONF=/var/ossec/etc/ossec.conf
+    # Rewrite the first <server> block so address/port/protocol cannot be a kube URI.
+    awk -v mgr="${MANAGER}" '
+      BEGIN {repl="  <server>\n    <address>" mgr "</address>\n    <port>1514</port>\n    <protocol>tcp</protocol>\n  </server>"}
+      /<server>/ && !done {skip=1; print repl; done=1; next}
+      skip && /<\/server>/ {skip=0; next}
+      skip {next}
+      {print}
+    ' "${CONF}" > "${CONF}.new" && mv "${CONF}.new" "${CONF}"
+    grep -n "address\|<port>\|protocol" "${CONF}" | head -n 20
 
     if [ -f /wazuh-config-mount/agent-local.conf ]; then
-      mkdir -p /var/ossec/etc
-      cat /wazuh-config-mount/agent-local.conf >> /var/ossec/etc/ossec.conf
+      cat /wazuh-config-mount/agent-local.conf >> "${CONF}"
     fi
 
+    mkdir -p /var/ossec/logs
+    touch /var/ossec/logs/ossec.log
     /var/ossec/bin/wazuh-control start
     touch /tmp/wazuh-agent-started
     exec tail -F /var/ossec/logs/ossec.log
@@ -76,6 +92,7 @@ spec:
         app: wazuh-agent
     spec:
       hostPID: true
+      enableServiceLinks: false
       tolerations:
         # Tolerate the intentional transient-worker NoSchedule taint only.
         # Do NOT use operator:Exists — that also matches
@@ -100,6 +117,8 @@ spec:
               value: "wazuh-manager.security.svc.cluster.local"
             - name: WAZUH_MANAGER_SERVER
               value: "wazuh-manager.security.svc.cluster.local"
+            - name: WAZUH_MANAGER_PORT
+              value: "1514"
             - name: WAZUH_AGENT_VERSION
               value: "4.9.2-1"
             - name: WAZUH_AGENT_NAME
