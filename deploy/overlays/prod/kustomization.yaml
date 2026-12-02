@@ -6,7 +6,7 @@ resources:
   - data-tier-credentials.enc.yaml
 images:
   - name: ghcr.io/iandiaz05/store-api
-    newTag: sha-20261202042917-04ea24f # {"$imagepolicy": "flux-system:store-api:tag"}
+    newTag: sha-20261202050033-f3f5934 # {"$imagepolicy": "flux-system:store-api:tag"}
   - name: ghcr.io/iandiaz05/store-web
     newTag: sha-20261202050033-f3f5934 # {"$imagepolicy": "flux-system:store-web:tag"}
   - name: ghcr.io/iandiaz05/store-worker
