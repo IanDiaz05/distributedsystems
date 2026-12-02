@@ -368,24 +368,43 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # Keep Go heap below the container memory limit on slower nodes.
+            - name: GOMEMLIMIT
+              value: "230MiB"
           ports:
             - name: health
               containerPort: 13133
           resources:
             requests:
-              cpu: 20m
-              memory: 64Mi
+              cpu: 50m
+              memory: 96Mi
             limits:
-              cpu: 150m
-              memory: 192Mi
+              # 150m throttles otelcol-contrib startup on workstation-8gb so
+              # :13133 opens after the default liveness window and kubelet kills it.
+              cpu: 400m
+              memory: 320Mi
+          # Grace period for receiver/extension init before liveness may kill.
+          startupProbe:
+            httpGet:
+              path: /
+              port: 13133
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /
               port: 13133
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           readinessProbe:
             httpGet:
               path: /
               port: 13133
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           volumeMounts:
             - name: config
               mountPath: /conf
