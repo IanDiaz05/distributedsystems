@@ -349,11 +349,14 @@ spec:
     spec:
       serviceAccountName: otel-collector
       tolerations:
+        # Tolerate the intentional transient-worker NoSchedule taint only.
+        # Do NOT use operator:Exists — that also tolerates
+        # node.kubernetes.io/unreachable:NoExecute and leaves the DaemonSet
+        # Available < Desired when a node goes NotReady, stalling Flux wait.
         - key: role
           operator: Equal
           value: transient-worker
           effect: NoSchedule
-        - operator: Exists
       containers:
         - name: otel-agent
           image: otel/opentelemetry-collector-contrib:0.118.0
