@@ -193,9 +193,12 @@ spec:
             - name: rendered-internal-users
               mountPath: /rendered
         - name: normalize-admin-key
-          # securityadmin.sh requires PKCS#8; convert PKCS#1 (BEGIN RSA PRIVATE KEY) if present.
+          # Secret keys are 0600 root; copy to emptyDir as UID 1000 and PKCS#8
+          # so security-bootstrap (wazuh-indexer UID 1000) can read them.
           image: alpine:3.20
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
           command:
             - sh
             - -eu
@@ -211,7 +214,9 @@ spec:
                 cp /in/tls.key /out/tls.key
                 echo "Admin tls.key already PKCS#8"
               fi
-              chmod 400 /out/tls.key
+              chown -R 1000:1000 /out
+              chmod 644 /out/ca.crt /out/tls.crt
+              chmod 0600 /out/tls.key
           resources:
             requests:
               cpu: 10m
@@ -283,6 +288,9 @@ spec:
         - name: security-bootstrap
           image: wazuh/wazuh-indexer:4.9.2
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
           env:
             - name: INDEXER_PASSWORD
               valueFrom:
@@ -307,6 +315,7 @@ spec:
             - |
               HASH_TOOL=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh
               ADMIN_SH=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh
+              # Init copied certs to emptyDir as 1000:0600. Use them in /tmp (writable).
               mkdir -p /tmp/admin-certs
               cp /certs/admin/ca.crt /tmp/admin-certs/ca.crt
               cp /certs/admin/tls.crt /tmp/admin-certs/tls.crt
@@ -335,7 +344,7 @@ spec:
               else:
                   dst.write_text(pem)
               PY
-              chmod 400 /tmp/admin-certs/tls.key
+              chmod 0600 /tmp/admin-certs/tls.key /tmp/admin-certs/ca.crt /tmp/admin-certs/tls.crt
               ADMIN_HASH="$("${HASH_TOOL}" -p "${INDEXER_PASSWORD}" | tail -n 1)"
               KIBANA_HASH="$("${HASH_TOOL}" -p "${DASHBOARD_PASSWORD}" | tail -n 1)"
               cat > /tmp/internal_users.yml <<EOF
