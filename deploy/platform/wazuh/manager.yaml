@@ -190,13 +190,23 @@ spec:
                   name: wazuh-credentials
                   key: INDEXER_PASSWORD
             - name: FILEBEAT_SSL_VERIFICATION_MODE
-              value: "certificate"
+              value: "none"
             - name: SSL_CERTIFICATE_AUTHORITIES
               value: "/etc/ssl/root-ca.pem"
             - name: SSL_CERTIFICATE
               value: "/etc/ssl/filebeat.pem"
             - name: SSL_KEY
               value: "/etc/ssl/filebeat.key"
+            - name: API_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: WAZUH_API_USERNAME
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: WAZUH_API_PASSWORD
           ports:
             - name: agent-events
               containerPort: 1514
@@ -211,16 +221,22 @@ spec:
             limits:
               cpu: 1000m
               memory: 1Gi
+          startupProbe:
+            tcpSocket:
+              port: 1514
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             tcpSocket:
               port: 1514
-            initialDelaySeconds: 30
-            periodSeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             tcpSocket:
               port: 1514
-            initialDelaySeconds: 60
             periodSeconds: 20
+            timeoutSeconds: 5
           volumeMounts:
             - name: manager-data
               mountPath: /var/ossec/data

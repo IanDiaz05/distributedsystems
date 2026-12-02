@@ -20,6 +20,7 @@ data:
     plugins.security.ssl.transport.pemkey_filepath: /usr/share/wazuh-indexer/certs/tls.key
     plugins.security.ssl.transport.pemtrustedcas_filepath: /usr/share/wazuh-indexer/certs/ca.crt
     plugins.security.ssl.http.enabled: true
+    plugins.security.ssl.http.clientauth_mode: OPTIONAL
     plugins.security.ssl.transport.enforce_hostname_verification: false
     plugins.security.ssl.transport.resolve_hostname: false
     plugins.security.authcz.admin_dn:
@@ -119,7 +120,13 @@ spec:
             - sh
             - -c
             - |
-              sysctl -w vm.max_map_count=262144 || true
+              set -eu
+              cur="$(sysctl -n vm.max_map_count 2>/dev/null || echo 0)"
+              if [ "${cur}" -lt 262144 ]; then
+                sysctl -w vm.max_map_count=262144
+              else
+                echo "vm.max_map_count=${cur} (>= 262144)"
+              fi
               chown -R 1000:1000 /var/lib/wazuh-indexer
           resources:
             requests:
@@ -131,6 +138,60 @@ spec:
           volumeMounts:
             - name: indexer-data
               mountPath: /var/lib/wazuh-indexer
+        - name: render-internal-users
+          image: wazuh/wazuh-indexer:4.9.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_PASSWORD
+            - name: DASHBOARD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: DASHBOARD_PASSWORD
+            - name: JAVA_HOME
+              value: /usr/share/wazuh-indexer/jdk
+            - name: OPENSEARCH_JAVA_HOME
+              value: /usr/share/wazuh-indexer/jdk
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms128m -Xmx256m"
+          command:
+            - bash
+            - -eu
+            - -c
+            - |
+              HASH_TOOL=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh
+              ADMIN_HASH="$("${HASH_TOOL}" -p "${INDEXER_PASSWORD}" | tail -n 1)"
+              KIBANA_HASH="$("${HASH_TOOL}" -p "${DASHBOARD_PASSWORD}" | tail -n 1)"
+              cat > /rendered/internal_users.yml <<EOF
+              ---
+              _meta:
+                type: "internalusers"
+                config_version: 2
+              admin:
+                hash: "${ADMIN_HASH}"
+                reserved: true
+                backend_roles:
+                - "admin"
+                description: "admin user"
+              kibanaserver:
+                hash: "${KIBANA_HASH}"
+                reserved: true
+                description: "kibanaserver user"
+              EOF
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: rendered-internal-users
+              mountPath: /rendered
       containers:
         - name: wazuh-indexer
           image: wazuh/wazuh-indexer:4.9.2
@@ -155,17 +216,23 @@ spec:
               memory: 768Mi
             limits:
               cpu: 1000m
-              memory: 1536Mi
+              memory: 2Gi
+          startupProbe:
+            tcpSocket:
+              port: 9200
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             tcpSocket:
               port: 9200
-            initialDelaySeconds: 30
-            periodSeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             tcpSocket:
               port: 9200
-            initialDelaySeconds: 60
             periodSeconds: 20
+            timeoutSeconds: 5
           volumeMounts:
             - name: indexer-data
               mountPath: /var/lib/wazuh-indexer
@@ -176,6 +243,103 @@ spec:
             - name: indexer-certs
               mountPath: /usr/share/wazuh-indexer/certs
               readOnly: true
+            - name: rendered-internal-users
+              mountPath: /usr/share/wazuh-indexer/opensearch-security/internal_users.yml
+              subPath: internal_users.yml
+              readOnly: true
+        - name: security-bootstrap
+          image: wazuh/wazuh-indexer:4.9.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: INDEXER_PASSWORD
+            - name: DASHBOARD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-credentials
+                  key: DASHBOARD_PASSWORD
+            - name: JAVA_HOME
+              value: /usr/share/wazuh-indexer/jdk
+            - name: OPENSEARCH_JAVA_HOME
+              value: /usr/share/wazuh-indexer/jdk
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms128m -Xmx256m"
+          command:
+            - bash
+            - -eu
+            - -c
+            - |
+              HASH_TOOL=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh
+              ADMIN_SH=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh
+              ADMIN_HASH="$("${HASH_TOOL}" -p "${INDEXER_PASSWORD}" | tail -n 1)"
+              KIBANA_HASH="$("${HASH_TOOL}" -p "${DASHBOARD_PASSWORD}" | tail -n 1)"
+              cat > /tmp/internal_users.yml <<EOF
+              ---
+              _meta:
+                type: "internalusers"
+                config_version: 2
+              admin:
+                hash: "${ADMIN_HASH}"
+                reserved: true
+                backend_roles:
+                - "admin"
+                description: "admin user"
+              kibanaserver:
+                hash: "${KIBANA_HASH}"
+                reserved: true
+                description: "kibanaserver user"
+              EOF
+
+              apply_users() {
+                bash "${ADMIN_SH}" \
+                  -f /tmp/internal_users.yml \
+                  -t internalusers \
+                  -icl -nhnv \
+                  -h 127.0.0.1 \
+                  -p 9200 \
+                  -cacert /certs/admin/ca.crt \
+                  -cert /certs/admin/tls.crt \
+                  -key /certs/admin/tls.key
+              }
+
+              i=0
+              while [ "${i}" -lt 36 ]; do
+                i=$((i + 1))
+                if apply_users; then
+                  touch /tmp/wazuh-security-applied
+                  echo "Applied indexer internal users from wazuh-credentials."
+                  break
+                fi
+                echo "securityadmin attempt ${i}/36 failed; retrying in 10s"
+                sleep 10
+              done
+              test -f /tmp/wazuh-security-applied
+              sleep infinity
+          startupProbe:
+            exec:
+              command: ["test", "-f", "/tmp/wazuh-security-applied"]
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 36
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/wazuh-security-applied"]
+            periodSeconds: 15
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 256Mi
+            limits:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: admin-certs
+              mountPath: /certs/admin
+              readOnly: true
       volumes:
         - name: indexer-config
           configMap:
@@ -184,6 +348,12 @@ spec:
           secret:
             secretName: wazuh-indexer-certs
             defaultMode: 0400
+        - name: admin-certs
+          secret:
+            secretName: wazuh-admin-certs
+            defaultMode: 0400
+        - name: rendered-internal-users
+          emptyDir: {}
   volumeClaimTemplates:
     - metadata:
         name: indexer-data

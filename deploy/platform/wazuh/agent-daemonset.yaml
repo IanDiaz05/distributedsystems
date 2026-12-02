@@ -45,7 +45,15 @@ spec:
     spec:
       hostPID: true
       tolerations:
-        - operator: Exists
+        # Tolerate the intentional transient-worker NoSchedule taint only.
+        # Do NOT use operator:Exists — that also matches
+        # node.kubernetes.io/unreachable:NoExecute / not-ready and leaves the
+        # DaemonSet Available < Desired when workstation-8gb is powered off,
+        # stalling Flux wait:true health checks.
+        - key: role
+          operator: Equal
+          value: transient-worker
+          effect: NoSchedule
       containers:
         - name: wazuh-agent
           image: wazuh/wazuh-agent:4.9.2

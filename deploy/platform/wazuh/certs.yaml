@@ -55,9 +55,14 @@ spec:
     - wazuh-indexer.security.svc
     - wazuh-indexer.security.svc.cluster.local
     - wazuh-indexer-0.wazuh-indexer-headless.security.svc.cluster.local
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS8
+    encoding: PKCS1
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -76,9 +81,13 @@ spec:
   subject:
     organizations: ["Distributed Store"]
     organizationalUnits: ["Wazuh"]
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS8
+    encoding: PKCS1
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -101,9 +110,14 @@ spec:
     - wazuh-manager
     - wazuh-manager.security.svc
     - wazuh-manager.security.svc.cluster.local
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS8
+    encoding: PKCS1
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
@@ -127,9 +141,14 @@ spec:
     - wazuh-dashboard.security.svc
     - wazuh-dashboard.security.svc.cluster.local
     - wazuh.store.local
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
   privateKey:
     algorithm: RSA
-    encoding: PKCS8
+    encoding: PKCS1
     size: 2048
   issuerRef:
     name: wazuh-ca-issuer
